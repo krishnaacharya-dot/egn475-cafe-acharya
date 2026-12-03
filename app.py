@@ -1,8 +1,32 @@
-from flask import Flask, render_template, abort
 
+import os
+import db
+
+from flask import (
+    Flask,
+    render_template,
+    abort,
+    request,
+    redirect,
+    url_for
+)
+
+# Initialize Flask application
 app = Flask(__name__)
 
-# Sample menu data
+# SQLite database configuration
+app.config["DATABASE"] = os.path.join(
+    app.instance_path, "cafe.sqlite"
+)
+
+# Create instance folder
+os.makedirs(app.instance_path, exist_ok=True)
+
+# Register database helper
+db.init_app(app)
+
+
+# Sample menu data for the existing order form
 MENU_ITEMS = [
     {
         "id": 1,
@@ -48,73 +72,40 @@ MENU_ITEMS = [
     }
 ]
 
-# Sample kitchen orders
-KITCHEN_ORDERS = [
-    {
-        "id": 101,
-        "customer": "Maria",
-        "items": "Café con Leche, Guava Pastry",
-        "status": "Preparing"
-    },
-    {
-        "id": 102,
-        "customer": "Carlos",
-        "items": "Cuban Sandwich, Cuban Espresso",
-        "status": "Ready"
-    },
-    {
-        "id": 103,
-        "customer": "Ana",
-        "items": "Cortadito, Croqueta",
-        "status": "Pending"
-    }
-]
-
-# Sample order history
-ORDER_HISTORY = [
-    {
-        "id": 101,
-        "customer": "Maria",
-        "items": "Café con Leche, Guava Pastry",
-        "total_cents": 650,
-        "status": "Completed"
-    },
-    {
-        "id": 102,
-        "customer": "Carlos",
-        "items": "Cuban Sandwich, Cuban Espresso",
-        "total_cents": 1050,
-        "status": "Completed"
-    },
-    {
-        "id": 103,
-        "customer": "Ana",
-        "items": "Cortadito, Croqueta",
-        "total_cents": 500,
-        "status": "Pending"
-    }
-]
-
-
+     
 # Home page
 @app.route("/")
 def home():
     return render_template("index.html")
 
 
-# Main menu
+# Main menu - read from SQLite
 @app.route("/menu")
 def menu():
-    return render_template("menu.html", items=MENU_ITEMS)
+    database = db.get_db()
+
+    items = database.execute(
+        """
+        SELECT id, name, category, description,
+               price_cents, available
+        FROM menu_items
+        WHERE available = 1
+        ORDER BY name
+        """
+    ).fetchall()
+
+    return render_template("menu.html", items=items)
 
 
-# Menu item detail
+# Menu item detail - read from SQLite
 @app.route("/menu/<int:item_id>")
 def item_detail(item_id):
-    item = next(
-        (item for item in MENU_ITEMS if item["id"] == item_id),
-        None
-    )
+    database = db.get_db()
+
+    item = database.execute(
+        "SELECT * FROM menu_items WHERE id = ?",
+        (item_id,)
+    ).fetchone()
 
     if item is None:
         abort(404)
@@ -125,20 +116,130 @@ def item_detail(item_id):
 # New order form
 @app.route("/order/new")
 def new_order():
-    return render_template("order_new.html", items=MENU_ITEMS)
+    return render_template(
+        "order_new.html",
+        items=MENU_ITEMS
+    )
 
 
-# Kitchen board
+# Kitchen board - read real orders from SQLite
 @app.route("/kitchen")
 def kitchen():
-    return render_template("kitchen.html", orders=KITCHEN_ORDERS)
+    database = db.get_db()
+
+    orders = database.execute("""
+        SELECT
+            orders.id,
+            orders.customer_name AS customer,
+            orders.status,
+            orders.notes,
+            GROUP_CONCAT(
+                menu_items.name || ' x' || order_items.quantity,
+                ', '
+            ) AS items
+        FROM orders
+        LEFT JOIN order_items
+            ON orders.id = order_items.order_id
+        LEFT JOIN menu_items
+            ON order_items.menu_item_id = menu_items.id
+        GROUP BY orders.id
+        ORDER BY orders.created_at DESC
+    """).fetchall()
+
+    return render_template("kitchen.html", orders=orders)
 
 
-# Order history
 @app.route("/orders")
 def order_history():
-    return render_template("orders.html", orders=ORDER_HISTORY)
+    database = db.get_db()
+
+    orders = database.execute("""
+        SELECT
+            orders.id,
+            orders.customer_name AS customer,
+            orders.status,
+            orders.notes,
+            orders.created_at,
+            GROUP_CONCAT(
+                menu_items.name || ' x' || order_items.quantity,
+                ', '
+            ) AS items
+        FROM orders
+        LEFT JOIN order_items
+            ON orders.id = order_items.order_id
+        LEFT JOIN menu_items
+            ON order_items.menu_item_id = menu_items.id
+        GROUP BY orders.id
+        ORDER BY orders.created_at DESC
+    """).fetchall()
+
+    return render_template("orders.html", orders=orders)
+    
 
 
+# Add new menu item
+@app.route("/admin/menu/new", methods=["GET", "POST"])
+def new_menu_item():
+
+    if request.method == "POST":
+
+        # Read form information
+        name = request.form.get("name", "").strip()
+        category = request.form.get("category", "").strip()
+        description = request.form.get("description", "").strip()
+        price = request.form.get("price", "").strip()
+
+        available = 1 if request.form.get("available") else 0
+
+        # Validate menu item name
+        if not name:
+            return render_template(
+                "menu_new.html",
+                error="Menu item name is required."
+            ), 400
+
+        # Convert dollars into cents
+        try:
+            price_cents = round(float(price) * 100)
+
+            if price_cents < 0:
+                raise ValueError
+
+        except ValueError:
+            return render_template(
+                "menu_new.html",
+                error="Please enter a valid non-negative price."
+            ), 400
+
+        # Connect to SQLite
+        database = db.get_db()
+
+        # Insert new record using placeholders
+        database.execute(
+            """
+            INSERT INTO menu_items
+            (name, category, description, price_cents, available)
+            VALUES (?, ?, ?, ?, ?)
+            """,
+            (name, category, description, price_cents, available)
+        )
+
+        # Save changes
+        database.commit()
+
+        # Redirect to menu
+        return redirect(url_for("menu"))
+
+    # Display empty form
+    return render_template("menu_new.html")
+
+
+# Custom 404 error page
+@app.errorhandler(404)
+def page_not_found(error):
+    return render_template("404.html"), 404
+
+
+# Run application
 if __name__ == "__main__":
     app.run(debug=True)
