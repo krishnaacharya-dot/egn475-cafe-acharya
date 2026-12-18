@@ -1,13 +1,14 @@
 
 PRAGMA foreign_keys = ON;
 
--- Drop existing tables in dependency order
+-- Tables are dropped only when the database is initialized explicitly
+-- with `flask init-db`, never by the application's startup migration.
 DROP TABLE IF EXISTS order_items;
 DROP TABLE IF EXISTS orders;
 DROP TABLE IF EXISTS menu_items;
 DROP TABLE IF EXISTS users;
 
--- Users table
+-- Users table (reserved for future staff accounts)
 CREATE TABLE users (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     username TEXT NOT NULL UNIQUE,
@@ -26,22 +27,26 @@ CREATE TABLE menu_items (
 );
 
 -- Orders table
+-- Status workflow: Received -> Preparing -> Ready
 CREATE TABLE orders (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     user_id INTEGER,
     customer_name TEXT NOT NULL,
-    status TEXT NOT NULL DEFAULT 'Pending',
+    status TEXT NOT NULL DEFAULT 'Received',
     notes TEXT,
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY (user_id) REFERENCES users(id)
 );
 
 -- Order items table
+-- unit_price_cents preserves purchase-time pricing so later menu price
+-- edits never change the totals of already placed orders.
 CREATE TABLE order_items (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     order_id INTEGER NOT NULL,
     menu_item_id INTEGER NOT NULL,
     quantity INTEGER NOT NULL DEFAULT 1,
+    unit_price_cents INTEGER,
     FOREIGN KEY (order_id) REFERENCES orders(id),
     FOREIGN KEY (menu_item_id) REFERENCES menu_items(id)
 );
@@ -59,17 +64,17 @@ VALUES
 ('Media Noche Sandwich', 'Sandwiches', 'Traditional Cuban sandwich served on sweet bread.', 1099, 1);
 
 
--- Seed data: three sample orders
+-- Seed data: three sample orders using the final workflow statuses
 INSERT INTO orders (customer_name, status, notes)
 VALUES
-    ('Maria Lopez', 'Pending', 'Extra napkins'),
+    ('Maria Lopez', 'Received', 'Extra napkins'),
     ('Carlos Rivera', 'Preparing', 'No onions'),
-    ('Sofia Martinez', 'Completed', 'Takeout order');
+    ('Sofia Martinez', 'Ready', 'Takeout order');
 
--- Seed order details
-INSERT INTO order_items (order_id, menu_item_id, quantity)
+-- Seed order details with purchase-time prices
+INSERT INTO order_items (order_id, menu_item_id, quantity, unit_price_cents)
 VALUES
-    (1, 1, 1),
-    (1, 2, 1),
-    (2, 4, 2),
-    (3, 3, 2);
+    (1, 1, 1, 1299),
+    (1, 2, 1, 399),
+    (2, 4, 2, 450),
+    (3, 3, 2, 350);

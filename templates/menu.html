@@ -11,24 +11,48 @@
     pastries, snacks, and traditional favorites.
 </p>
 
-<div class="grid">
+<form method="get" action="{{ url_for('menu') }}" class="menu-filter">
+    <div class="filter-controls">
+        <label for="category">Category</label>
+        <select id="category" name="category">
+            <option value="">All Categories</option>
+            {% for row in categories %}
+            <option value="{{ row.category }}"
+                {% if row.category == selected_category %}selected{% endif %}>
+                {{ row.category }}
+            </option>
+            {% endfor %}
+        </select>
+
+        <label for="q">Search</label>
+        <input type="search" id="q" name="q"
+               value="{{ search }}"
+               placeholder="Search by name or description">
+
+        <button type="submit">Apply Filters</button>
+        <a href="{{ url_for('menu') }}" role="button" class="secondary">
+            Clear
+        </a>
+    </div>
+</form>
+
+{% if items %}
+
+<div class="menu-grid">
 
     {% for item in items %}
 
-    <article>
+    <article class="menu-card">
         <h3>{{ item.name }}</h3>
 
-        <p>
+        <p class="menu-card-meta">
             <strong>Category:</strong> {{ item.category }}
         </p>
 
-        <p>
-            {{ item.description }}
-        </p>
+        <p>{{ item.description }}</p>
 
-        <p>
-            <strong>Price:</strong>
-            ${{ "%.2f"|format(item.price_cents / 100) }}
+        <p class="menu-card-price">
+            <strong>{{ item.price_cents|money }}</strong>
         </p>
 
         <a href="{{ url_for('item_detail', item_id=item.id) }}">
@@ -39,6 +63,21 @@
     {% endfor %}
 
 </div>
+
+{% elif has_available_items %}
+
+<p>
+    No menu items match your filters. Try choosing
+    All Categories or clearing your search.
+</p>
+
+{% else %}
+
+<p>
+    Our menu is being updated right now. Please check back soon.
+</p>
+
+{% endif %}
 
 <hr>
 

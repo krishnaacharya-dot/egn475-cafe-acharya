@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_macros.html" import availability_badge %}
 
 {% block title %}{{ item.name }} | Café Calle Ocho{% endblock %}
 
@@ -13,14 +14,27 @@
     </p>
 
     <p>
+        <strong>Availability:</strong>
+        {{ availability_badge(item.available) }}
+    </p>
+
+    <p>
         {{ item.description }}
     </p>
 
     <h3>Price</h3>
 
     <p>
-        <strong>${{ "%.2f"|format(item.price_cents / 100) }}</strong>
+        <strong>{{ item.price_cents|money }}</strong>
     </p>
+
+    {% if not item.available %}
+    <p>
+        <em>
+            This item is sold out and cannot be ordered right now.
+        </em>
+    </p>
+    {% endif %}
 
     <hr>
 

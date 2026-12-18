@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+
+{% block title %}Delete Menu Item | Café Calle Ocho{% endblock %}
+
+{% block content %}
+
+<h1>Delete Menu Item</h1>
+
+<article class="delete-warning">
+
+    <h2>⚠️ Please confirm</h2>
+
+    <p>
+        You are about to permanently delete
+        <strong>{{ item.name }}</strong>
+        ({{ item.category }}, {{ item.price_cents|money }}).
+    </p>
+
+    <p>
+        This action cannot be undone.
+    </p>
+
+    {% if references %}
+    <p>
+        <strong>
+            This item appears in {{ references }} order line item(s).
+            Deleting it would damage historical order records, so it cannot
+            be deleted.
+        </strong>
+        Return to Menu Management and mark it sold out instead.
+    </p>
+    {% endif %}
+
+</article>
+
+{% if not references %}
+<form method="POST"
+      action="{{ url_for('delete_menu_item', item_id=item.id) }}">
+    <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+    <button type="submit" class="danger-button">Delete this item</button>
+</form>
+{% endif %}
+
+<a href="{{ url_for('menu_admin') }}" role="button" class="secondary">
+    Cancel
+</a>
+
+{% endblock %}

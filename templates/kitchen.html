@@ -1,23 +1,28 @@
-
 {% extends "base.html" %}
+{% from "_macros.html" import status_badge %}
 
 {% block title %}Kitchen Dashboard | Café Calle Ocho{% endblock %}
 
 {% block content %}
 
 <h1>Kitchen Order Dashboard 👨‍🍳</h1>
-<p>View and manage customer orders.</p>
+
+<p>
+    Active customer orders, oldest first. Advance each order through the
+    Received → Preparing → Ready workflow.
+</p>
 
 {% if orders %}
 
-<div class="grid">
+<div class="kitchen-grid">
+
     {% for order in orders %}
-    <article>
+
+    <article class="kitchen-card">
         <h3>Order #{{ order.id }}</h3>
 
         <p>
-            <strong>Customer:</strong>
-            {{ order.customer }}
+            <strong>Customer:</strong> {{ order.customer }}
         </p>
 
         <p>
@@ -31,21 +36,53 @@
         </p>
 
         <p>
-            <strong>Status:</strong>
-            <mark>{{ order.status }}</mark>
+            <strong>Submitted:</strong> {{ order.created_at }} (UTC)
         </p>
 
+        <p>
+            <strong>Status:</strong> {{ status_badge(order.status) }}
+        </p>
+
+        {% set next_status = {"Received": "Preparing",
+                              "Preparing": "Ready"}.get(order.status) %}
+
+        {% if next_status %}
+        <form method="POST"
+              action="{{ url_for('update_order_status', order_id=order.id) }}"
+              class="inline-form">
+            <input type="hidden" name="_csrf_token"
+                   value="{{ csrf_token() }}">
+            <input type="hidden" name="status" value="{{ next_status }}">
+            <button type="submit">
+                {% if next_status == "Preparing" %}
+                    Start Preparing
+                {% else %}
+                    Mark Ready
+                {% endif %}
+            </button>
+        </form>
+        {% endif %}
+
     </article>
+
     {% endfor %}
+
 </div>
 
 {% else %}
 
-<p>No orders have been placed yet.</p>
+<p>
+    No active orders right now. New orders will appear here as soon as
+    customers place them.
+</p>
 
 {% endif %}
 
 <hr>
+
+<a href="{{ url_for('order_history') }}" role="button" class="secondary">
+    View Order History
+</a>
 
 <a href="{{ url_for('home') }}" role="button" class="secondary">
     Back to Home

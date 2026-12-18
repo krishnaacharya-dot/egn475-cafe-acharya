@@ -1,0 +1,84 @@
+{% extends "base.html" %}
+{% from "_macros.html" import availability_badge %}
+
+{% block title %}Menu Management | Café Calle Ocho{% endblock %}
+
+{% block content %}
+
+<h1>Menu Management 🛠️</h1>
+
+<p>
+    Manage the café menu, including sold-out items. Availability changes
+    only affect new orders; existing order history is always preserved.
+</p>
+
+<p>
+    <a href="{{ url_for('new_menu_item') }}" role="button">
+        Add Menu Item
+    </a>
+</p>
+
+{% if items %}
+
+<div class="table-overflow">
+    <table>
+        <thead>
+            <tr>
+                <th>Item</th>
+                <th>Category</th>
+                <th>Price</th>
+                <th>Availability</th>
+                <th>Actions</th>
+            </tr>
+        </thead>
+
+        <tbody>
+            {% for item in items %}
+            <tr>
+                <td>
+                    <strong>{{ item.name }}</strong><br>
+                    <small>{{ item.description }}</small>
+                </td>
+                <td>{{ item.category }}</td>
+                <td>{{ item.price_cents|money }}</td>
+                <td>{{ availability_badge(item.available) }}</td>
+                <td class="admin-actions">
+                    <a href="{{ url_for('edit_menu_item', item_id=item.id) }}">
+                        Edit
+                    </a>
+                    <a href="{{ url_for('delete_menu_item', item_id=item.id) }}"
+                       class="danger-link">
+                        Delete
+                    </a>
+                    <form method="POST"
+                          action="{{ url_for('toggle_menu_availability', item_id=item.id) }}"
+                          class="inline-form">
+                        <input type="hidden" name="_csrf_token"
+                               value="{{ csrf_token() }}">
+                        <button type="submit" class="secondary small-button">
+                            {% if item.available %}Mark Sold Out{% else %}Make Available{% endif %}
+                        </button>
+                    </form>
+                </td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
+
+{% else %}
+
+<p>
+    No menu items exist yet. Use the Add Menu Item button to create
+    the first one.
+</p>
+
+{% endif %}
+
+<hr>
+
+<a href="{{ url_for('menu') }}" role="button" class="secondary">
+    Back to Menu
+</a>
+
+{% endblock %}

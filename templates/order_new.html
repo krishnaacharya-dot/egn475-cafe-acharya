@@ -7,79 +7,69 @@
 <h1>Place Your Order ☕</h1>
 
 <p>
-    Select your favorite items from our menu and prepare
-    your order.
+    Select an item from our menu and submit your order.
+    You will receive an order number when it is saved.
 </p>
+
+{% if has_available_items %}
 
 <article>
 
-    <form>
+    <form method="POST" action="{{ url_for('new_order') }}">
 
-        <label for="customer_name">
-            Customer Name
-        </label>
+        <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
 
-        <input
-            type="text"
-            id="customer_name"
-            name="customer_name"
-            placeholder="Enter your name"
-        >
+        <label for="customer_name">Customer Name</label>
+        <input type="text" id="customer_name" name="customer_name"
+               maxlength="80"
+               value="{{ values.customer_name or '' }}"
+               placeholder="Enter your name">
+        {% if errors.customer_name %}
+        <p class="field-error">{{ errors.customer_name }}</p>
+        {% endif %}
 
-        <label for="menu_item">
-            Select Menu Item
-        </label>
-
+        <label for="menu_item">Select Menu Item</label>
         <select id="menu_item" name="menu_item">
-
             <option value="">Choose an item</option>
-
             {% for item in items %}
-
-            <option value="{{ item.id }}">
-                {{ item.name }} - ${{ "%.2f"|format(item.price_cents / 100) }}
+            <option value="{{ item.id }}"
+                {% if values.menu_item|string == item.id|string %}selected{% endif %}>
+                {{ item.name }} - {{ item.price_cents|money }}
             </option>
-
             {% endfor %}
-
         </select>
+        {% if errors.menu_item %}
+        <p class="field-error">{{ errors.menu_item }}</p>
+        {% endif %}
 
-        <label for="quantity">
-            Quantity
-        </label>
+        <label for="quantity">Quantity</label>
+        <input type="text" id="quantity" name="quantity"
+               value="{{ values.quantity or '1' }}">
+        {% if errors.quantity %}
+        <p class="field-error">{{ errors.quantity }}</p>
+        {% endif %}
 
-        <input
-            type="number"
-            id="quantity"
-            name="quantity"
-            min="1"
-            value="1"
-        >
+        <label for="special_instructions">Special Instructions</label>
+        <textarea id="special_instructions" name="special_instructions"
+                  placeholder="Any special requests?">{{ values.special_instructions or '' }}</textarea>
+        {% if errors.special_instructions %}
+        <p class="field-error">{{ errors.special_instructions }}</p>
+        {% endif %}
 
-        <label for="special_instructions">
-            Special Instructions
-        </label>
-
-        <textarea
-            id="special_instructions"
-            name="special_instructions"
-            placeholder="Any special requests?"
-        ></textarea>
-
-        <button type="button">
-            Preview Order
-        </button>
+        <button type="submit">Place Order</button>
 
     </form>
 
 </article>
 
+{% else %}
+
 <p>
-    <small>
-        This is a prototype order form. Orders are not saved yet.
-        Database functionality will be added in Week 4.
-    </small>
+    No menu items are currently available for ordering.
+    Please check back soon.
 </p>
+
+{% endif %}
 
 <a href="{{ url_for('menu') }}" role="button" class="secondary">
     Back to Menu

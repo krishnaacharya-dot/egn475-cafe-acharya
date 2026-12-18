@@ -1,0 +1,14 @@
+{% macro status_badge(status) -%}
+    {% set icons = {"Received": "📥", "Preparing": "🔥", "Ready": "✅"} %}
+    <span class="status-badge badge-{{ status }}">
+        {{ icons.get(status, "•") }} {{ status }}
+    </span>
+{%- endmacro %}
+
+{% macro availability_badge(available) -%}
+    {% if available %}
+        <span class="status-badge badge-Ready">✓ Available</span>
+    {% else %}
+        <span class="status-badge badge-unavailable">✗ Sold Out</span>
+    {% endif %}
+{%- endmacro %}

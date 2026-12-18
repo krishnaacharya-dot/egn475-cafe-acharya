@@ -1,18 +1,53 @@
 
 import os
+import re
+import secrets
+import sqlite3
+from decimal import Decimal, InvalidOperation
+
 import db
 
 from flask import (
     Flask,
     render_template,
     abort,
+    flash,
     request,
     redirect,
-    url_for
+    session,
+    url_for,
 )
 
-# Initialize Flask application
+# ---------------------------------------------------------------------------
+# Constants and workflow rules
+# ---------------------------------------------------------------------------
+
+MAX_NAME_LENGTH = 100
+MAX_CATEGORY_LENGTH = 60
+MAX_DESCRIPTION_LENGTH = 500
+MAX_PRICE_DOLLARS = Decimal("10000")
+MAX_CUSTOMER_NAME_LENGTH = 80
+MAX_QUANTITY = 50
+
+# Final status workflow from the user stories: Received -> Preparing -> Ready
+STATUS_FLOW = {"Received": "Preparing", "Preparing": "Ready"}
+FINAL_STATUSES = ("Received", "Preparing", "Ready")
+
+PRICE_PATTERN = re.compile(r"(?:\d+(?:\.\d{1,2})?|\.\d{1,2})")
+QUANTITY_PATTERN = re.compile(r"\d{1,3}")
+ID_PATTERN = re.compile(r"\d+")
+
+# ---------------------------------------------------------------------------
+# Application setup
+# ---------------------------------------------------------------------------
+
 app = Flask(__name__)
+
+# Session/flash secret: prefer an environment variable in production while
+# keeping local development working without a hardcoded secret.
+app.config["SECRET_KEY"] = (
+    os.environ.get("CAFE_SECRET_KEY") or secrets.token_hex(32)
+)
 
 # SQLite database configuration
 app.config["DATABASE"] = os.path.join(
@@ -22,79 +57,223 @@ app.config["DATABASE"] = os.path.join(
 # Create instance folder
 os.makedirs(app.instance_path, exist_ok=True)
 
-# Register database helper
+# Register database helper (also runs the non-destructive migration)
 db.init_app(app)
 
 
-# Sample menu data for the existing order form
-MENU_ITEMS = [
-    {
-        "id": 1,
-        "name": "Café con Leche",
-        "category": "Coffee",
-        "price_cents": 350,
-        "description": "Espresso blended with steamed milk."
-    },
-    {
-        "id": 2,
-        "name": "Cortadito",
-        "category": "Coffee",
-        "price_cents": 250,
-        "description": "Cuban espresso with a small amount of steamed milk."
-    },
-    {
-        "id": 3,
-        "name": "Cuban Espresso",
-        "category": "Coffee",
-        "price_cents": 200,
-        "description": "Strong Cuban espresso with sweet crema."
-    },
-    {
-        "id": 4,
-        "name": "Guava Pastry",
-        "category": "Pastry",
-        "price_cents": 300,
-        "description": "Flaky pastry filled with sweet guava."
-    },
-    {
-        "id": 5,
-        "name": "Croqueta",
-        "category": "Snack",
-        "price_cents": 250,
-        "description": "Traditional Cuban croquette."
-    },
-    {
-        "id": 6,
-        "name": "Cuban Sandwich",
-        "category": "Food",
-        "price_cents": 850,
-        "description": "Ham, roasted pork, Swiss cheese, pickles, and mustard."
-    }
-]
+# ---------------------------------------------------------------------------
+# Template helpers
+# ---------------------------------------------------------------------------
 
-     
+@app.template_filter("money")
+def money(cents):
+    """Format an integer number of cents as a dollar string."""
+    try:
+        cents = int(cents or 0)
+    except (TypeError, ValueError):
+        cents = 0
+    return f"${cents / 100:.2f}"
+
+
+def csrf_token():
+    """Return the per-session token used by state-changing forms."""
+    if "_csrf_token" not in session:
+        session["_csrf_token"] = secrets.token_hex(32)
+    return session["_csrf_token"]
+
+
+app.jinja_env.globals["csrf_token"] = csrf_token
+
+
+def csrf_ok():
+    """Validate the CSRF token submitted with a state-changing request."""
+    stored = session.get("_csrf_token", "")
+    supplied = request.form.get("_csrf_token", "")
+    return bool(
+        stored and supplied and secrets.compare_digest(stored, supplied)
+    )
+
+
+# ---------------------------------------------------------------------------
+# Validation helpers (server-side only, shared by all forms)
+# ---------------------------------------------------------------------------
+
+def parse_price_cents(raw):
+    """Convert a dollar string to integer cents using Decimal math."""
+    raw = (raw or "").strip().lstrip("$").strip()
+
+    if not raw or not PRICE_PATTERN.fullmatch(raw):
+        return None, "Please enter a valid price."
+
+    try:
+        value = Decimal(raw)
+    except InvalidOperation:
+        return None, "Please enter a valid price."
+
+    cents = value.scaleb(2)
+
+    if cents != cents.to_integral_value():
+        return None, "Price may not have more than two decimal places."
+
+    if value > MAX_PRICE_DOLLARS:
+        return None, "Please enter a price of $10,000 or less."
+
+    return int(cents), None
+
+
+def parse_quantity(raw):
+    """Return a positive integer quantity or None."""
+    raw = (raw or "").strip()
+
+    if not QUANTITY_PATTERN.fullmatch(raw):
+        return None
+
+    quantity = int(raw)
+    if not 1 <= quantity <= MAX_QUANTITY:
+        return None
+
+    return quantity
+
+
+def parse_positive_id(raw):
+    """Return a positive integer id or None."""
+    raw = (raw or "").strip()
+    if not ID_PATTERN.fullmatch(raw):
+        return None
+    value = int(raw)
+    return value if value > 0 else None
+
+
+def validate_menu_form(form):
+    """Validate menu item fields; return (errors, values) dictionaries."""
+    errors = {}
+
+    name = (form.get("name") or "").strip()
+    category = (form.get("category") or "").strip()
+    description = (form.get("description") or "").strip()
+    price_raw = (form.get("price") or "").strip()
+    available = 1 if form.get("available") == "1" else 0
+
+    if not name:
+        errors["name"] = "Menu item name is required."
+    elif len(name) > MAX_NAME_LENGTH:
+        errors["name"] = (
+            f"Name must be {MAX_NAME_LENGTH} characters or fewer."
+        )
+
+    if not category:
+        errors["category"] = "Category is required."
+    elif len(category) > MAX_CATEGORY_LENGTH:
+        errors["category"] = (
+            f"Category must be {MAX_CATEGORY_LENGTH} characters or fewer."
+        )
+
+    if len(description) > MAX_DESCRIPTION_LENGTH:
+        errors["description"] = (
+            f"Description must be {MAX_DESCRIPTION_LENGTH} "
+            "characters or fewer."
+        )
+
+    price_cents, price_error = parse_price_cents(price_raw)
+    if price_error:
+        errors["price"] = price_error
+
+    values = {
+        "name": name,
+        "category": category,
+        "description": description,
+        "price": price_raw,
+        "available": available,
+        "price_cents": price_cents,
+    }
+    return errors, values
+
+
+# ---------------------------------------------------------------------------
+# Flash + Post/Redirect/Get helpers for failed form submissions
+# ---------------------------------------------------------------------------
+
+def redirect_with_form(endpoint, errors, values, **kwargs):
+    """Redirect back to a form while preserving errors and entered values."""
+    session["_form_errors"] = errors
+    session["_form_values"] = values
+    flash("Please correct the highlighted fields and try again.", "error")
+    return redirect(url_for(endpoint, **kwargs))
+
+
+def load_form_context(defaults=None):
+    """Pop stashed form errors/values and merge them over defaults."""
+    errors = session.pop("_form_errors", None) or {}
+    values = session.pop("_form_values", None) or {}
+    merged = dict(defaults or {})
+    merged.update(values)
+    return errors, merged
+
+
+# ---------------------------------------------------------------------------
+# Customer pages
+# ---------------------------------------------------------------------------
+
 # Home page
 @app.route("/")
 def home():
     return render_template("index.html")
 
 
-# Main menu - read from SQLite
+# Main menu - read from SQLite, with category filtering and search
 @app.route("/menu")
 def menu():
     database = db.get_db()
 
-    items = database.execute(
-        """
-        SELECT id, name, category, description,
-               price_cents, available
+    category = (request.args.get("category") or "").strip()
+    search = (request.args.get("q") or "").strip()
+
+    sql = """
+        SELECT id, name, category, description, price_cents, available
         FROM menu_items
         WHERE available = 1
-        ORDER BY name
+    """
+    params = []
+
+    if category:
+        sql += " AND category = ?"
+        params.append(category)
+
+    if search:
+        escaped = (
+            search.replace("\\", "\\\\")
+            .replace("%", "\\%")
+            .replace("_", "\\_")
+        )
+        sql += " AND (name LIKE ? ESCAPE '\\' OR description LIKE ? ESCAPE '\\')"
+        pattern = f"%{escaped}%"
+        params.extend([pattern, pattern])
+
+    sql += " ORDER BY category, name"
+
+    items = database.execute(sql, params).fetchall()
+
+    categories = database.execute(
+        """
+        SELECT DISTINCT category
+        FROM menu_items
+        WHERE available = 1
+        ORDER BY category
         """
     ).fetchall()
 
-    return render_template("menu.html", items=items)
+    any_available = database.execute(
+        "SELECT COUNT(*) AS total FROM menu_items WHERE available = 1"
+    ).fetchone()["total"]
+
+    return render_template(
+        "menu.html",
+        items=items,
+        categories=categories,
+        selected_category=category,
+        search=search,
+        has_available_items=any_available > 0,
+    )
 
 
 # Menu item detail - read from SQLite
@@ -103,7 +282,11 @@ def item_detail(item_id):
     database = db.get_db()
 
     item = database.execute(
-        "SELECT * FROM menu_items WHERE id = ?",
+        """
+        SELECT id, name, category, description, price_cents, available
+        FROM menu_items
+        WHERE id = ?
+        """,
         (item_id,)
     ).fetchone()
 
@@ -113,16 +296,185 @@ def item_detail(item_id):
     return render_template("item_detail.html", item=item)
 
 
-# New order form
-@app.route("/order/new")
+# New order form - now submits real orders to SQLite
+@app.route("/order/new", methods=["GET", "POST"])
 def new_order():
+    database = db.get_db()
+
+    if request.method == "POST":
+        if not csrf_ok():
+            flash(
+                "Your session expired. Please submit the order again.",
+                "error"
+            )
+            return redirect(url_for("new_order"))
+
+        errors = {}
+
+        customer_name = (request.form.get("customer_name") or "").strip()
+        instructions = (
+            request.form.get("special_instructions") or ""
+        ).strip()
+
+        menu_item_id = parse_positive_id(request.form.get("menu_item"))
+        quantity = parse_quantity(request.form.get("quantity"))
+
+        if not customer_name:
+            errors["customer_name"] = "Customer name is required."
+        elif len(customer_name) > MAX_CUSTOMER_NAME_LENGTH:
+            errors["customer_name"] = (
+                "Customer name must be "
+                f"{MAX_CUSTOMER_NAME_LENGTH} characters or fewer."
+            )
+
+        if len(instructions) > MAX_DESCRIPTION_LENGTH:
+            errors["special_instructions"] = (
+                "Special instructions must be "
+                f"{MAX_DESCRIPTION_LENGTH} characters or fewer."
+            )
+
+        # Never trust item or price details sent by the browser.
+        item = None
+        if menu_item_id is None:
+            errors["menu_item"] = "Please select a menu item."
+        else:
+            item = database.execute(
+                """
+                SELECT id, name, price_cents, available
+                FROM menu_items
+                WHERE id = ?
+                """,
+                (menu_item_id,)
+            ).fetchone()
+
+            if item is None:
+                errors["menu_item"] = (
+                    "That menu item no longer exists. Please choose another."
+                )
+            elif not item["available"]:
+                errors["menu_item"] = (
+                    f"{item['name']} is currently unavailable. "
+                    "Please choose another item."
+                )
+
+        if quantity is None:
+            errors["quantity"] = (
+                f"Quantity must be a whole number between 1 and {MAX_QUANTITY}."
+            )
+
+        values = {
+            "customer_name": customer_name,
+            "menu_item": request.form.get("menu_item") or "",
+            "quantity": (request.form.get("quantity") or "").strip(),
+            "special_instructions": instructions,
+        }
+
+        if errors:
+            return redirect_with_form("new_order", errors, values)
+
+        try:
+            with database:
+                cursor = database.execute(
+                    """
+                    INSERT INTO orders (customer_name, status, notes)
+                    VALUES (?, 'Received', ?)
+                    """,
+                    (customer_name, instructions or None)
+                )
+                order_id = cursor.lastrowid
+
+                database.execute(
+                    """
+                    INSERT INTO order_items
+                    (order_id, menu_item_id, quantity, unit_price_cents)
+                    VALUES (?, ?, ?, ?)
+                    """,
+                    (
+                        order_id,
+                        item["id"],
+                        quantity,
+                        item["price_cents"]
+                    )
+                )
+        except sqlite3.Error:
+            flash(
+                "We could not save your order. Please try again.",
+                "error"
+            )
+            return redirect(url_for("new_order"))
+
+        flash("Order placed successfully.", "success")
+        return redirect(url_for("order_confirmation", order_id=order_id))
+
+    errors, values = load_form_context()
+
+    items = database.execute(
+        """
+        SELECT id, name, price_cents
+        FROM menu_items
+        WHERE available = 1
+        ORDER BY name
+        """
+    ).fetchall()
+
     return render_template(
         "order_new.html",
-        items=MENU_ITEMS
+        items=items,
+        errors=errors,
+        values=values,
+        has_available_items=len(items) > 0,
     )
 
 
-# Kitchen board - read real orders from SQLite
+# Order confirmation - safe to refresh; it never resubmits anything
+@app.route("/order/confirmation/<int:order_id>")
+def order_confirmation(order_id):
+    database = db.get_db()
+
+    order = database.execute(
+        """
+        SELECT id, customer_name, status, notes, created_at
+        FROM orders
+        WHERE id = ?
+        """,
+        (order_id,)
+    ).fetchone()
+
+    if order is None:
+        abort(404)
+
+    lines = database.execute(
+        """
+        SELECT
+            menu_items.name AS item_name,
+            order_items.quantity,
+            COALESCE(order_items.unit_price_cents,
+                     menu_items.price_cents, 0) AS unit_price_cents
+        FROM order_items
+        LEFT JOIN menu_items
+            ON order_items.menu_item_id = menu_items.id
+        WHERE order_items.order_id = ?
+        ORDER BY order_items.id
+        """,
+        (order_id,)
+    ).fetchall()
+
+    total_cents = sum(
+        line["quantity"] * line["unit_price_cents"] for line in lines
+    )
+
+    return render_template(
+        "order_confirmation.html",
+        order=order,
+        lines=lines,
+        total_cents=total_cents,
+    )
+
+
+# ---------------------------------------------------------------------------
+# Kitchen dashboard and status workflow
+# ---------------------------------------------------------------------------
+
 @app.route("/kitchen")
 def kitchen():
     database = db.get_db()
@@ -133,8 +485,9 @@ def kitchen():
             orders.customer_name AS customer,
             orders.status,
             orders.notes,
+            orders.created_at,
             GROUP_CONCAT(
-                menu_items.name || ' x' || order_items.quantity,
+                menu_items.name || ' ×' || order_items.quantity,
                 ', '
             ) AS items
         FROM orders
@@ -142,12 +495,73 @@ def kitchen():
             ON orders.id = order_items.order_id
         LEFT JOIN menu_items
             ON order_items.menu_item_id = menu_items.id
+        WHERE orders.status IN ('Received', 'Preparing')
         GROUP BY orders.id
-        ORDER BY orders.created_at DESC
+        ORDER BY orders.created_at ASC, orders.id ASC
     """).fetchall()
 
     return render_template("kitchen.html", orders=orders)
 
+
+@app.route(
+    "/kitchen/order/<int:order_id>/status", methods=["POST"]
+)
+def update_order_status(order_id):
+    database = db.get_db()
+
+    if not csrf_ok():
+        flash(
+            "Your session expired. The order status was not changed.",
+            "error"
+        )
+        return redirect(url_for("kitchen"))
+
+    order = database.execute(
+        "SELECT id, status FROM orders WHERE id = ?",
+        (order_id,)
+    ).fetchone()
+
+    if order is None:
+        abort(404)
+
+    requested = (request.form.get("status") or "").strip()
+    current = order["status"]
+    allowed_next = STATUS_FLOW.get(current)
+
+    if allowed_next is None:
+        flash(
+            f"Order #{order_id} is already Ready and cannot be updated.",
+            "warning"
+        )
+    elif requested not in FINAL_STATUSES:
+        flash("Invalid status requested.", "error")
+    elif requested != allowed_next:
+        flash(
+            f"Order #{order_id} cannot move from {current} to {requested}.",
+            "error"
+        )
+    else:
+        try:
+            with database:
+                database.execute(
+                    "UPDATE orders SET status = ? WHERE id = ?",
+                    (requested, order_id)
+                )
+        except sqlite3.Error:
+            flash(
+                "The status change could not be saved. Please try again.",
+                "error"
+            )
+            return redirect(url_for("kitchen"))
+
+        flash(f"Order #{order_id} marked {requested}.", "success")
+
+    return redirect(url_for("kitchen"))
+
+
+# ---------------------------------------------------------------------------
+# Order history
+# ---------------------------------------------------------------------------
 
 @app.route("/orders")
 def order_history():
@@ -161,83 +575,307 @@ def order_history():
             orders.notes,
             orders.created_at,
             GROUP_CONCAT(
-                menu_items.name || ' x' || order_items.quantity,
+                COALESCE(menu_items.name, 'Removed item')
+                || ' ×' || order_items.quantity,
                 ', '
-            ) AS items
+            ) AS items,
+            CAST(COALESCE(SUM(
+                order_items.quantity * COALESCE(
+                    order_items.unit_price_cents,
+                    menu_items.price_cents, 0)
+            ), 0) AS INTEGER) AS total_cents
         FROM orders
         LEFT JOIN order_items
             ON orders.id = order_items.order_id
         LEFT JOIN menu_items
             ON order_items.menu_item_id = menu_items.id
         GROUP BY orders.id
-        ORDER BY orders.created_at DESC
+        ORDER BY orders.created_at DESC, orders.id DESC
     """).fetchall()
 
     return render_template("orders.html", orders=orders)
-    
 
 
-# Add new menu item
+# ---------------------------------------------------------------------------
+# Staff menu management (create, read, update, delete)
+# ---------------------------------------------------------------------------
+
+@app.route("/admin/menu")
+def menu_admin():
+    database = db.get_db()
+
+    items = database.execute(
+        """
+        SELECT id, name, category, description, price_cents, available
+        FROM menu_items
+        ORDER BY name
+        """
+    ).fetchall()
+
+    return render_template("menu_admin.html", items=items)
+
+
 @app.route("/admin/menu/new", methods=["GET", "POST"])
 def new_menu_item():
-
     if request.method == "POST":
+        if not csrf_ok():
+            flash(
+                "Your session expired. Please submit the menu item again.",
+                "error"
+            )
+            return redirect(url_for("new_menu_item"))
 
-        # Read form information
-        name = request.form.get("name", "").strip()
-        category = request.form.get("category", "").strip()
-        description = request.form.get("description", "").strip()
-        price = request.form.get("price", "").strip()
+        errors, values = validate_menu_form(request.form)
 
-        available = 1 if request.form.get("available") else 0
+        if errors:
+            return redirect_with_form("new_menu_item", errors, values)
 
-        # Validate menu item name
-        if not name:
-            return render_template(
-                "menu_new.html",
-                error="Menu item name is required."
-            ), 400
-
-        # Convert dollars into cents
-        try:
-            price_cents = round(float(price) * 100)
-
-            if price_cents < 0:
-                raise ValueError
-
-        except ValueError:
-            return render_template(
-                "menu_new.html",
-                error="Please enter a valid non-negative price."
-            ), 400
-
-        # Connect to SQLite
         database = db.get_db()
 
-        # Insert new record using placeholders
-        database.execute(
-            """
-            INSERT INTO menu_items
-            (name, category, description, price_cents, available)
-            VALUES (?, ?, ?, ?, ?)
-            """,
-            (name, category, description, price_cents, available)
+        try:
+            with database:
+                database.execute(
+                    """
+                    INSERT INTO menu_items
+                    (name, category, description, price_cents, available)
+                    VALUES (?, ?, ?, ?, ?)
+                    """,
+                    (
+                        values["name"],
+                        values["category"],
+                        values["description"],
+                        values["price_cents"],
+                        values["available"],
+                    )
+                )
+        except sqlite3.Error:
+            flash(
+                "The menu item could not be saved. Please try again.",
+                "error"
+            )
+            return redirect(url_for("new_menu_item"))
+
+        flash("Menu item added successfully.", "success")
+        return redirect(url_for("menu_admin"))
+
+    defaults = {
+        "name": "",
+        "category": "",
+        "description": "",
+        "price": "",
+        "available": 1,
+    }
+    errors, values = load_form_context(defaults)
+
+    return render_template(
+        "menu_form.html",
+        heading="Add New Menu Item",
+        submit_label="Save Menu Item",
+        action=url_for("new_menu_item"),
+        item=None,
+        errors=errors,
+        values=values,
+    )
+
+
+@app.route("/admin/menu/<int:item_id>/edit", methods=["GET", "POST"])
+def edit_menu_item(item_id):
+    database = db.get_db()
+
+    item = database.execute(
+        """
+        SELECT id, name, category, description, price_cents, available
+        FROM menu_items
+        WHERE id = ?
+        """,
+        (item_id,)
+    ).fetchone()
+
+    if item is None:
+        abort(404)
+
+    if request.method == "POST":
+        if not csrf_ok():
+            flash(
+                "Your session expired. Please submit your changes again.",
+                "error"
+            )
+            return redirect(url_for("edit_menu_item", item_id=item_id))
+
+        errors, values = validate_menu_form(request.form)
+
+        if errors:
+            return redirect_with_form(
+                "edit_menu_item", errors, values, item_id=item_id
+            )
+
+        try:
+            with database:
+                database.execute(
+                    """
+                    UPDATE menu_items
+                    SET name = ?, category = ?, description = ?,
+                        price_cents = ?, available = ?
+                    WHERE id = ?
+                    """,
+                    (
+                        values["name"],
+                        values["category"],
+                        values["description"],
+                        values["price_cents"],
+                        values["available"],
+                        item_id,
+                    )
+                )
+        except sqlite3.Error:
+            flash(
+                "The menu item could not be updated. Please try again.",
+                "error"
+            )
+            return redirect(url_for("edit_menu_item", item_id=item_id))
+
+        flash("Menu item updated successfully.", "success")
+        return redirect(url_for("menu_admin"))
+
+    defaults = {
+        "name": item["name"],
+        "category": item["category"],
+        "description": item["description"] or "",
+        "price": f"{item['price_cents'] / 100:.2f}",
+        "available": item["available"],
+    }
+    errors, values = load_form_context(defaults)
+
+    return render_template(
+        "menu_form.html",
+        heading=f"Edit Menu Item: {item['name']}",
+        submit_label="Save Changes",
+        action=url_for("edit_menu_item", item_id=item_id),
+        item=item,
+        errors=errors,
+        values=values,
+    )
+
+
+@app.route("/admin/menu/<int:item_id>/availability", methods=["POST"])
+def toggle_menu_availability(item_id):
+    database = db.get_db()
+
+    if not csrf_ok():
+        flash(
+            "Your session expired. Availability was not changed.",
+            "error"
+        )
+        return redirect(url_for("menu_admin"))
+
+    item = database.execute(
+        "SELECT id, name, available FROM menu_items WHERE id = ?",
+        (item_id,)
+    ).fetchone()
+
+    if item is None:
+        abort(404)
+
+    new_availability = 0 if item["available"] else 1
+
+    try:
+        with database:
+            database.execute(
+                "UPDATE menu_items SET available = ? WHERE id = ?",
+                (new_availability, item_id)
+            )
+    except sqlite3.Error:
+        flash(
+            "Availability could not be changed. Please try again.",
+            "error"
+        )
+        return redirect(url_for("menu_admin"))
+
+    if new_availability:
+        flash(f"{item['name']} is available again.", "success")
+    else:
+        flash(
+            f"{item['name']} was marked sold out and can no longer "
+            "be ordered.",
+            "warning"
         )
 
-        # Save changes
-        database.commit()
-
-        # Redirect to menu
-        return redirect(url_for("menu"))
-
-    # Display empty form
-    return render_template("menu_new.html")
+    return redirect(url_for("menu_admin"))
 
 
-# Custom 404 error page
+@app.route("/admin/menu/<int:item_id>/delete", methods=["GET", "POST"])
+def delete_menu_item(item_id):
+    database = db.get_db()
+
+    item = database.execute(
+        """
+        SELECT id, name, category, price_cents, available
+        FROM menu_items
+        WHERE id = ?
+        """,
+        (item_id,)
+    ).fetchone()
+
+    if item is None:
+        abort(404)
+
+    references = database.execute(
+        "SELECT COUNT(*) AS total FROM order_items WHERE menu_item_id = ?",
+        (item_id,)
+    ).fetchone()["total"]
+
+    if request.method == "POST":
+        if not csrf_ok():
+            flash(
+                "Your session expired. The menu item was not deleted.",
+                "error"
+            )
+            return redirect(url_for("menu_admin"))
+
+        if references:
+            flash(
+                f"{item['name']} cannot be deleted because it appears in "
+                "existing orders. Mark it unavailable instead to keep the "
+                "order history intact.",
+                "warning"
+            )
+            return redirect(url_for("menu_admin"))
+
+        try:
+            with database:
+                database.execute(
+                    "DELETE FROM menu_items WHERE id = ?",
+                    (item_id,)
+                )
+        except sqlite3.Error:
+            flash(
+                "The menu item could not be deleted. Please try again.",
+                "error"
+            )
+            return redirect(url_for("menu_admin"))
+
+        flash("Menu item deleted successfully.", "success")
+        return redirect(url_for("menu_admin"))
+
+    return render_template(
+        "menu_delete.html",
+        item=item,
+        references=references,
+    )
+
+
+# ---------------------------------------------------------------------------
+# Error pages
+# ---------------------------------------------------------------------------
+
 @app.errorhandler(404)
 def page_not_found(error):
     return render_template("404.html"), 404
+
+
+@app.errorhandler(500)
+def server_error(error):
+    return render_template("404.html", server_error=True), 500
 
 
 # Run application

@@ -1,10 +1,15 @@
-
 {% extends "base.html" %}
 
 {% block title %}Page Not Found | Café Calle Ocho{% endblock %}
 
 {% block content %}
-<h1>404 - Page Not Found</h1>
-<p>Sorry, the page you requested could not be found.</p>
+<h1>{% if server_error %}Something went wrong{% else %}404 - Page Not Found{% endif %}</h1>
+<p>
+    {% if server_error %}
+        Sorry, an unexpected error occurred. Please try again.
+    {% else %}
+        Sorry, the page or record you requested could not be found.
+    {% endif %}
+</p>
 <a href="{{ url_for('menu') }}">Return to Menu</a>
 {% endblock %}

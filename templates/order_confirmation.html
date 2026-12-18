@@ -1,0 +1,60 @@
+{% extends "base.html" %}
+{% from "_macros.html" import status_badge %}
+
+{% block title %}Order Confirmation | Café Calle Ocho{% endblock %}
+
+{% block content %}
+
+<article>
+
+    <h1>Thank You for Your Order!</h1>
+
+    <p>Your order has been received successfully.</p>
+
+    <h2>Order #{{ order.id }}</h2>
+
+    <p><strong>Customer:</strong> {{ order.customer_name }}</p>
+
+    <p><strong>Status:</strong> {{ status_badge(order.status) }}</p>
+
+    <p>
+        <strong>Submitted:</strong> {{ order.created_at }} (UTC)
+    </p>
+
+    <h3>Order Details</h3>
+
+    {% if lines %}
+    <ul>
+        {% for line in lines %}
+        <li>
+            {% if line.item_name %}
+                {{ line.item_name }}
+            {% else %}
+                Removed menu item
+            {% endif %}
+            — {{ line.quantity }} × {{ line.unit_price_cents|money }}
+            = {{ (line.quantity * line.unit_price_cents)|money }}
+        </li>
+        {% endfor %}
+    </ul>
+    {% else %}
+    <p>No items are attached to this order.</p>
+    {% endif %}
+
+    <h3>Total: {{ total_cents|money }}</h3>
+
+    {% if order.notes %}
+    <p><strong>Special instructions:</strong> {{ order.notes }}</p>
+    {% endif %}
+
+    <a href="{{ url_for('menu') }}" role="button" class="secondary">
+        Return to Menu
+    </a>
+
+    <a href="{{ url_for('kitchen') }}" role="button">
+        View Kitchen Board (Staff)
+    </a>
+
+</article>
+
+{% endblock %}

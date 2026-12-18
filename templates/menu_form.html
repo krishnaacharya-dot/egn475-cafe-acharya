@@ -1,0 +1,58 @@
+{% extends "base.html" %}
+
+{% block title %}{{ heading }} | Café Calle Ocho{% endblock %}
+
+{% block content %}
+
+<h1>{{ heading }}</h1>
+
+<p>Enter the details of the café menu item below.</p>
+
+<form method="POST" action="{{ action }}">
+
+    <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+
+    <label for="name">Menu Item Name</label>
+    <input type="text" id="name" name="name" maxlength="100"
+           value="{{ values.name }}">
+    {% if errors.name %}
+    <p class="field-error">{{ errors.name }}</p>
+    {% endif %}
+
+    <label for="category">Category</label>
+    <input type="text" id="category" name="category" maxlength="60"
+           value="{{ values.category }}"
+           placeholder="For example: Coffee, Bakery, Snacks">
+    {% if errors.category %}
+    <p class="field-error">{{ errors.category }}</p>
+    {% endif %}
+
+    <label for="description">Description</label>
+    <textarea id="description" name="description">{{ values.description }}</textarea>
+    {% if errors.description %}
+    <p class="field-error">{{ errors.description }}</p>
+    {% endif %}
+
+    <label for="price">Price ($)</label>
+    <input type="text" id="price" name="price"
+           value="{{ values.price }}" placeholder="For example: 3.50">
+    {% if errors.price %}
+    <p class="field-error">{{ errors.price }}</p>
+    {% endif %}
+
+    <label>
+        <input type="hidden" name="available" value="0">
+        <input type="checkbox" name="available" value="1"
+               {% if values.available %}checked{% endif %}>
+        Available for customers to order
+    </label>
+
+    <button type="submit">{{ submit_label }}</button>
+
+</form>
+
+<a href="{{ url_for('menu_admin') }}" role="button" class="secondary">
+    Cancel
+</a>
+
+{% endblock %}
