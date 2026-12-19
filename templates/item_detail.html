@@ -34,6 +34,10 @@
             This item is sold out and cannot be ordered right now.
         </em>
     </p>
+    {% else %}
+    <a href="{{ url_for('new_order') }}" role="button" class="secondary">
+        Place an Order
+    </a>
     {% endif %}
 
     <hr>
@@ -42,9 +46,6 @@
         Back to Menu
     </a>
 
-    <a href="{{ url_for('new_order') }}" role="button" class="secondary">
-        Place an Order
-    </a>
 
 </article>
 
