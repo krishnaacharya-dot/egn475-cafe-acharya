@@ -158,7 +158,11 @@ def register():
                 "Username must be between 3 and 40 characters."
             )
 
-        if len(password) < 8:
+        if len(password) > 128:
+            errors["password"] = (
+                "Password must be 128 characters or fewer."
+            )
+        elif len(password) < 8:
             errors["password"] = (
                 "Password must be at least 8 characters long."
             )
