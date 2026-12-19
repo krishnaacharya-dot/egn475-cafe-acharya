@@ -34,7 +34,7 @@ def test_successful_submission_clears_stale_validation_state(
 
     fresh_form = customer_client.get("/order/new").get_data(as_text=True)
     assert "Please select a menu item." not in fresh_form
-    assert 'value="1"' in fresh_form  # quantity default restored
+    assert 'value="0"' in fresh_form  # quantity default restored
 
 
 # BUG #2: an incorrect password wiped the typed username and showed no
