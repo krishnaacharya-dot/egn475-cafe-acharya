@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+
+{% block title %}Log In | Café Calle Ocho{% endblock %}
+
+{% block content %}
+
+<h1>Log In</h1>
+
+<p>
+    Log in to place orders, track them, or manage the café.
+</p>
+
+<article>
+
+    <form method="POST" action="{{ url_for('login') }}">
+
+        <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+
+        <label for="username">Username</label>
+        <input type="text" id="username" name="username" maxlength="40"
+               value="{{ values.username or '' }}"
+               placeholder="Your username">
+        {% if errors.username %}
+        <p class="field-error">{{ errors.username }}</p>
+        {% endif %}
+
+        <label for="password">Password</label>
+        <input type="password" id="password" name="password">
+        {% if errors.password %}
+        <p class="field-error">{{ errors.password }}</p>
+        {% endif %}
+
+        <button type="submit">Log In</button>
+
+    </form>
+
+</article>
+
+<p>
+    Need an account?
+    <a href="{{ url_for('register') }}">Register as a customer</a>.
+</p>
+
+{% endblock %}

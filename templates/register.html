@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+
+{% block title %}Create an Account | Café Calle Ocho{% endblock %}
+
+{% block content %}
+
+<h1>Create an Account</h1>
+
+<p>
+    Register to place orders and track them in My Orders.
+</p>
+
+<article>
+
+    <form method="POST" action="{{ url_for('register') }}">
+
+        <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+
+        <label for="username">Username</label>
+        <input type="text" id="username" name="username" maxlength="40"
+               value="{{ values.username or '' }}"
+               placeholder="Choose a username">
+        {% if errors.username %}
+        <p class="field-error">{{ errors.username }}</p>
+        {% endif %}
+
+        <label for="password">Password</label>
+        <input type="password" id="password" name="password">
+        {% if errors.password %}
+        <p class="field-error">{{ errors.password }}</p>
+        {% endif %}
+
+        <label for="confirm_password">Confirm Password</label>
+        <input type="password" id="confirm_password"
+               name="confirm_password">
+        {% if errors.confirm_password %}
+        <p class="field-error">{{ errors.confirm_password }}</p>
+        {% endif %}
+
+        <button type="submit">Create Account</button>
+
+    </form>
+
+</article>
+
+<p>
+    Already have an account?
+    <a href="{{ url_for('login') }}">Log in instead</a>.
+</p>
+
+{% endblock %}

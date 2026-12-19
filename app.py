@@ -3,6 +3,7 @@ import os
 import re
 import secrets
 import sqlite3
+import functools
 from decimal import Decimal, InvalidOperation
 
 import db
@@ -12,10 +13,15 @@ from flask import (
     render_template,
     abort,
     flash,
+    g,
     request,
     redirect,
     session,
     url_for,
+)
+from werkzeug.security import (
+    check_password_hash,
+    generate_password_hash,
 )
 
 # ---------------------------------------------------------------------------
@@ -43,11 +49,9 @@ ID_PATTERN = re.compile(r"\d+")
 
 app = Flask(__name__)
 
-# Session/flash secret: prefer an environment variable in production while
-# keeping local development working without a hardcoded secret.
-app.config["SECRET_KEY"] = (
-    os.environ.get("CAFE_SECRET_KEY") or secrets.token_hex(32)
-)
+# Session/flash secret: production deployments must set SECRET_KEY in the
+# environment; "dev" remains the documented development fallback.
+app.config["SECRET_KEY"] = os.environ.get("SECRET_KEY", "dev")
 
 # SQLite database configuration
 app.config["DATABASE"] = os.path.join(
@@ -92,6 +96,181 @@ def csrf_ok():
     return bool(
         stored and supplied and secrets.compare_digest(stored, supplied)
     )
+
+
+# ---------------------------------------------------------------------------
+# Authentication: current user loading, registration, login, logout
+# ---------------------------------------------------------------------------
+
+@app.before_request
+def load_logged_in_user():
+    """Load the logged-in user (or None) for every request and template."""
+    user_id = session.get("user_id")
+
+    if user_id is None:
+        g.user = None
+    else:
+        g.user = db.get_db().execute(
+            "SELECT * FROM users WHERE id = ?",
+            (user_id,)
+        ).fetchone()
+
+        # A session for a deleted account must not keep working.
+        if g.user is None:
+            session.clear()
+            g.user = None
+
+
+def _safe_redirect_target(default_endpoint):
+    """Only allow relative, in-application redirect destinations."""
+    target = (request.form.get("next") or "").strip()
+
+    if (
+        target.startswith("/")
+        and not target.startswith("//")
+        and "\\" not in target
+        and ":" not in target
+    ):
+        return target
+
+    return url_for(default_endpoint)
+
+
+@app.route("/register", methods=["GET", "POST"])
+def register():
+    if request.method == "POST":
+        if not csrf_ok():
+            flash(
+                "Your session expired. Please try registering again.",
+                "error"
+            )
+            return redirect(url_for("register"))
+
+        errors = {}
+
+        username = (request.form.get("username") or "").strip()
+        password = request.form.get("password") or ""
+        confirmation = request.form.get("confirm_password") or ""
+
+        if not username:
+            errors["username"] = "Username is required."
+        elif len(username) > 40 or len(username) < 3:
+            errors["username"] = (
+                "Username must be between 3 and 40 characters."
+            )
+
+        if len(password) < 8:
+            errors["password"] = (
+                "Password must be at least 8 characters long."
+            )
+
+        if confirmation != password:
+            errors["confirm_password"] = (
+                "Passwords do not match."
+            )
+
+        values = {"username": username}
+
+        if errors:
+            return redirect_with_form("register", errors, values)
+
+        database = db.get_db()
+
+        try:
+            with database:
+                database.execute(
+                    """
+                    INSERT INTO users (username, password_hash, role)
+                    VALUES (?, ?, 'customer')
+                    """,
+                    (
+                        username,
+                        # Public registration always creates customers;
+                        # the role is never taken from the form.
+                        generate_password_hash(
+                            password, method="scrypt"
+                        ),
+                    )
+                )
+        except sqlite3.IntegrityError:
+            flash("That username is taken.", "error")
+            return redirect_with_form(
+                "register",
+                {"username": "That username is taken."},
+                values,
+            )
+        except sqlite3.Error:
+            flash(
+                "The account could not be created. Please try again.",
+                "error"
+            )
+            return redirect(url_for("register"))
+
+        flash(
+            "Account created successfully. You can now log in.",
+            "success"
+        )
+        return redirect(url_for("login"))
+
+    errors, values = load_form_context()
+
+    return render_template(
+        "register.html", errors=errors, values=values
+    )
+
+
+@app.route("/login", methods=["GET", "POST"])
+def login():
+    if request.method == "POST":
+        if not csrf_ok():
+            flash(
+                "Your session expired. Please log in again.",
+                "error"
+            )
+            return redirect(url_for("login"))
+
+        username = (request.form.get("username") or "").strip()
+        password = request.form.get("password") or ""
+
+        database = db.get_db()
+        user = database.execute(
+            "SELECT * FROM users WHERE username = ?",
+            (username,)
+        ).fetchone()
+
+        if user is None or not check_password_hash(
+            user["password_hash"], password
+        ):
+            # Identical message for unknown users and wrong passwords.
+            flash("Incorrect username or password.", "error")
+            return redirect(url_for("login"))
+
+        # Start a clean session for the newly authenticated user.
+        session.clear()
+        session["user_id"] = user["id"]
+
+        flash(f"Welcome back, {user['username']}!", "success")
+
+        if user["role"] == "staff":
+            return redirect(_safe_redirect_target("kitchen"))
+
+        return redirect(_safe_redirect_target("menu"))
+
+    return render_template("login.html")
+
+
+@app.route("/logout", methods=["POST"])
+def logout():
+    if not csrf_ok():
+        flash(
+            "Your session expired. You remain logged out.",
+            "error"
+        )
+        return redirect(url_for("home"))
+
+    session.clear()
+    flash("You have been logged out.", "info")
+    return redirect(url_for("home"))
 
 
 # ---------------------------------------------------------------------------
