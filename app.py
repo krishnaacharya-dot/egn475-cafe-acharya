@@ -2,6 +2,7 @@
 import os
 import re
 import secrets
+import shutil
 import sqlite3
 import functools
 from decimal import Decimal, InvalidOperation
@@ -34,9 +35,13 @@ MAX_DESCRIPTION_LENGTH = 500
 MAX_PRICE_DOLLARS = Decimal("10000")
 MAX_QUANTITY = 50
 
-# Final status workflow from the user stories: Received -> Preparing -> Ready
-STATUS_FLOW = {"Received": "Preparing", "Preparing": "Ready"}
-FINAL_STATUSES = ("Received", "Preparing", "Ready")
+# Final status workflow: Received -> Preparing -> Ready -> Picked Up
+STATUS_FLOW = {
+    "Received": "Preparing",
+    "Preparing": "Ready",
+    "Ready": "Picked Up",
+}
+FINAL_STATUSES = ("Received", "Preparing", "Ready", "Picked Up")
 
 PRICE_PATTERN = re.compile(r"(?:\d+(?:\.\d{1,2})?|\.\d{1,2})")
 QUANTITY_PATTERN = re.compile(r"\d{1,3}")
@@ -54,11 +59,19 @@ app.config["SECRET_KEY"] = os.environ.get("SECRET_KEY", "dev")
 
 # SQLite database configuration
 app.config["DATABASE"] = os.path.join(
-    app.instance_path, "cafe.sqlite"
+    app.instance_path, "egn475.sqlite"
 )
 
 # Create instance folder
 os.makedirs(app.instance_path, exist_ok=True)
+
+# Preserve existing local data if upgrading from cafe.sqlite
+_legacy_db_path = os.path.join(app.instance_path, "cafe.sqlite")
+if (
+    not os.path.exists(app.config["DATABASE"])
+    and os.path.exists(_legacy_db_path)
+):
+    shutil.copy2(_legacy_db_path, app.config["DATABASE"])
 
 # Register database helper (also runs the non-destructive migration)
 db.init_app(app)
@@ -550,6 +563,7 @@ def new_order():
             return redirect(url_for("new_order"))
 
         errors = {}
+        values = {"special_instructions": ""}
 
         # The order belongs to the authenticated account; never trust a
         # client-submitted user id or name.
@@ -557,9 +571,7 @@ def new_order():
         instructions = (
             request.form.get("special_instructions") or ""
         ).strip()
-
-        menu_item_id = parse_positive_id(request.form.get("menu_item"))
-        quantity = parse_quantity(request.form.get("quantity"))
+        values["special_instructions"] = instructions
 
         if len(instructions) > MAX_DESCRIPTION_LENGTH:
             errors["special_instructions"] = (
@@ -567,40 +579,110 @@ def new_order():
                 f"{MAX_DESCRIPTION_LENGTH} characters or fewer."
             )
 
-        # Never trust item or price details sent by the browser.
-        item = None
-        if menu_item_id is None:
-            errors["menu_item"] = "Please select a menu item."
+        selected_lines = []
+        qty_keys = [k for k in request.form if k.startswith("qty_")]
+
+        if qty_keys:
+            # Multi-item form submission: qty_<item_id> per menu item.
+            has_qty_error = False
+            for key in qty_keys:
+                raw_qty = (request.form.get(key) or "").strip()
+                values[key] = raw_qty
+
+                if raw_qty == "" or raw_qty == "0":
+                    continue
+
+                item_id = parse_positive_id(key[4:])
+                quantity = parse_quantity(raw_qty)
+
+                if quantity is None:
+                    errors[key] = (
+                        "Quantity must be a whole number between "
+                        f"1 and {MAX_QUANTITY}."
+                    )
+                    has_qty_error = True
+                    continue
+
+                if item_id is None:
+                    errors[key] = (
+                        "That menu item no longer exists. "
+                        "Please choose another."
+                    )
+                    has_qty_error = True
+                    continue
+
+                # Never trust item or price details sent by the browser.
+                item = database.execute(
+                    """
+                    SELECT id, name, price_cents, available
+                    FROM menu_items
+                    WHERE id = ?
+                    """,
+                    (item_id,)
+                ).fetchone()
+
+                if item is None:
+                    errors[key] = (
+                        "That menu item no longer exists. "
+                        "Please choose another."
+                    )
+                    has_qty_error = True
+                elif not item["available"]:
+                    errors[key] = (
+                        f"{item['name']} is currently unavailable. "
+                        "Please choose another item."
+                    )
+                    has_qty_error = True
+                else:
+                    selected_lines.append((item, quantity))
+
+            if not selected_lines and not has_qty_error:
+                errors["selection"] = (
+                    "Please select at least one menu item "
+                    "with a quantity of 1 or more."
+                )
         else:
-            item = database.execute(
-                """
-                SELECT id, name, price_cents, available
-                FROM menu_items
-                WHERE id = ?
-                """,
-                (menu_item_id,)
-            ).fetchone()
+            # Single-item form payload compatibility.
+            menu_item_id = parse_positive_id(request.form.get("menu_item"))
+            quantity = parse_quantity(request.form.get("quantity"))
 
-            if item is None:
-                errors["menu_item"] = (
-                    "That menu item no longer exists. Please choose another."
+            item = None
+            if menu_item_id is None:
+                errors["menu_item"] = "Please select a menu item."
+            else:
+                item = database.execute(
+                    """
+                    SELECT id, name, price_cents, available
+                    FROM menu_items
+                    WHERE id = ?
+                    """,
+                    (menu_item_id,)
+                ).fetchone()
+
+                if item is None:
+                    errors["menu_item"] = (
+                        "That menu item no longer exists. "
+                        "Please choose another."
+                    )
+                elif not item["available"]:
+                    errors["menu_item"] = (
+                        f"{item['name']} is currently unavailable. "
+                        "Please choose another item."
+                    )
+
+            if quantity is None:
+                errors["quantity"] = (
+                    "Quantity must be a whole number between "
+                    f"1 and {MAX_QUANTITY}."
                 )
-            elif not item["available"]:
-                errors["menu_item"] = (
-                    f"{item['name']} is currently unavailable. "
-                    "Please choose another item."
-                )
 
-        if quantity is None:
-            errors["quantity"] = (
-                f"Quantity must be a whole number between 1 and {MAX_QUANTITY}."
-            )
+            values.update({
+                "menu_item": request.form.get("menu_item") or "",
+                "quantity": (request.form.get("quantity") or "").strip(),
+            })
 
-        values = {
-            "menu_item": request.form.get("menu_item") or "",
-            "quantity": (request.form.get("quantity") or "").strip(),
-            "special_instructions": instructions,
-        }
+            if item is not None and quantity is not None:
+                selected_lines.append((item, quantity))
 
         if errors:
             return redirect_with_form("new_order", errors, values)
@@ -617,19 +699,20 @@ def new_order():
                 )
                 order_id = cursor.lastrowid
 
-                database.execute(
-                    """
-                    INSERT INTO order_items
-                    (order_id, menu_item_id, quantity, unit_price_cents)
-                    VALUES (?, ?, ?, ?)
-                    """,
-                    (
-                        order_id,
-                        item["id"],
-                        quantity,
-                        item["price_cents"]
+                for item, quantity in selected_lines:
+                    database.execute(
+                        """
+                        INSERT INTO order_items
+                        (order_id, menu_item_id, quantity, unit_price_cents)
+                        VALUES (?, ?, ?, ?)
+                        """,
+                        (
+                            order_id,
+                            item["id"],
+                            quantity,
+                            item["price_cents"]
+                        )
                     )
-                )
         except sqlite3.Error:
             flash(
                 "We could not save your order. Please try again.",
@@ -645,10 +728,10 @@ def new_order():
 
     items = database.execute(
         """
-        SELECT id, name, price_cents
+        SELECT id, name, category, price_cents
         FROM menu_items
         WHERE available = 1
-        ORDER BY name
+        ORDER BY category, name
         """
     ).fetchall()
 
@@ -741,7 +824,7 @@ def kitchen():
             ON orders.id = order_items.order_id
         LEFT JOIN menu_items
             ON order_items.menu_item_id = menu_items.id
-        WHERE orders.status IN ('Received', 'Preparing')
+        WHERE orders.status IN ('Received', 'Preparing', 'Ready')
         GROUP BY orders.id
         ORDER BY orders.created_at ASC, orders.id ASC
     """).fetchall()
@@ -778,7 +861,7 @@ def update_order_status(order_id):
 
     if allowed_next is None:
         flash(
-            f"Order #{order_id} is already Ready and cannot be updated.",
+            f"Order #{order_id} is already {current} and cannot be updated.",
             "warning"
         )
     elif requested not in FINAL_STATUSES:

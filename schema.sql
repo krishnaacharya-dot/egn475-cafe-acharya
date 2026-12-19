@@ -30,14 +30,15 @@ CREATE TABLE menu_items (
 );
 
 -- Orders table
--- Status workflow: Received -> Preparing -> Ready
+-- Status workflow: Received -> Preparing -> Ready -> Picked Up
 -- user_id links each customer order to the account that placed it;
 -- historical rows may keep a NULL user_id.
 CREATE TABLE orders (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     user_id INTEGER REFERENCES users(id),
     customer_name TEXT NOT NULL,
-    status TEXT NOT NULL DEFAULT 'Received',
+    status TEXT NOT NULL DEFAULT 'Received'
+        CHECK (status IN ('Received', 'Preparing', 'Ready', 'Picked Up')),
     notes TEXT,
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY (user_id) REFERENCES users(id)

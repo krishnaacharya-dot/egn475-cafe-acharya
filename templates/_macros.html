@@ -1,6 +1,6 @@
 {% macro status_badge(status) -%}
-    {% set icons = {"Received": "📥", "Preparing": "🔥", "Ready": "✅"} %}
-    <span class="status-badge badge-{{ status }}">
+    {% set icons = {"Received": "📥", "Preparing": "🔥", "Ready": "✅", "Picked Up": "🛍️"} %}
+    <span class="status-badge badge-{{ status|replace(' ', '-') }}">
         {{ icons.get(status, "•") }} {{ status }}
     </span>
 {%- endmacro %}

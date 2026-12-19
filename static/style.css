@@ -111,6 +111,12 @@
     color: #1b5e20;
 }
 
+.badge-Picked-Up {
+    background: #f0f0f0;
+    border-color: #6c757d;
+    color: #343a40;
+}
+
 .badge-unavailable {
     background: #f2f2f2;
     border-color: #9a9a9a;
@@ -133,6 +139,11 @@
     padding: 0.25rem 0.6rem;
     font-size: 0.8rem;
     width: auto;
+}
+
+.order-qty-input {
+    max-width: 5.5rem;
+    margin-bottom: 0;
 }
 
 /* Tables */

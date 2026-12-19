@@ -9,7 +9,7 @@
 
 <p>
     Active customer orders, oldest first. Advance each order through the
-    Received → Preparing → Ready workflow.
+    Received → Preparing → Ready → Picked Up workflow.
 </p>
 
 {% if orders %}
@@ -44,7 +44,8 @@
         </p>
 
         {% set next_status = {"Received": "Preparing",
-                              "Preparing": "Ready"}.get(order.status) %}
+                              "Preparing": "Ready",
+                              "Ready": "Picked Up"}.get(order.status) %}
 
         {% if next_status %}
         <form method="POST"
@@ -56,8 +57,10 @@
             <button type="submit">
                 {% if next_status == "Preparing" %}
                     Start Preparing
-                {% else %}
+                {% elif next_status == "Ready" %}
                     Mark Ready
+                {% else %}
+                    Mark Picked Up
                 {% endif %}
             </button>
         </form>

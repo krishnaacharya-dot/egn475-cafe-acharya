@@ -294,6 +294,10 @@ def ensure_schema():
             "UPDATE orders SET status = 'Ready' "
             "WHERE LOWER(status) IN ('completed', 'complete', 'ready')"
         )
+        db.execute(
+            "UPDATE orders SET status = 'Picked Up' "
+            "WHERE LOWER(status) IN ('picked up', 'picked_up', 'picked-up')"
+        )
 
         # Optional staff seeding for migrated databases when the
         # environment carries credentials and no staff account exists.
