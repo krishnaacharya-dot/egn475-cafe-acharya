@@ -240,12 +240,17 @@ def login():
             (username,)
         ).fetchone()
 
-        if user is None or not check_password_hash(
+        if user is None or len(password) > 128 or not check_password_hash(
             user["password_hash"], password
         ):
-            # Identical message for unknown users and wrong passwords.
-            flash("Incorrect username or password.", "error")
-            return redirect(url_for("login"))
+            # Identical message for unknown users and wrong passwords;
+            # the typed username survives the failed attempt.
+            return redirect_with_form(
+                "login",
+                {"password": "Incorrect username or password."},
+                {"username": username},
+                message="Incorrect username or password.",
+            )
 
         # Start a clean session for the newly authenticated user.
         session.clear()
