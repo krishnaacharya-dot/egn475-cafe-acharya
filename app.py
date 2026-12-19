@@ -274,6 +274,31 @@ def logout():
 
 
 # ---------------------------------------------------------------------------
+# Authorization decorators
+# ---------------------------------------------------------------------------
+
+def login_required(view):
+    """Redirect unauthenticated visitors to the login page."""
+    @functools.wraps(view)
+    def wrapped_view(**kwargs):
+        if g.user is None:
+            flash("Please log in to continue.", "error")
+            return redirect(url_for("login"))
+        return view(**kwargs)
+    return wrapped_view
+
+
+def staff_required(view):
+    """Return 403 for any authenticated user without the staff role."""
+    @functools.wraps(view)
+    def wrapped_view(**kwargs):
+        if g.user is None or g.user["role"] != "staff":
+            abort(403)
+        return view(**kwargs)
+    return wrapped_view
+
+
+# ---------------------------------------------------------------------------
 # Validation helpers (server-side only, shared by all forms)
 # ---------------------------------------------------------------------------
 
@@ -477,6 +502,7 @@ def item_detail(item_id):
 
 # New order form - now submits real orders to SQLite
 @app.route("/order/new", methods=["GET", "POST"])
+@login_required
 def new_order():
     database = db.get_db()
 
@@ -607,6 +633,7 @@ def new_order():
 
 # Order confirmation - safe to refresh; it never resubmits anything
 @app.route("/order/confirmation/<int:order_id>")
+@login_required
 def order_confirmation(order_id):
     database = db.get_db()
 
@@ -655,6 +682,8 @@ def order_confirmation(order_id):
 # ---------------------------------------------------------------------------
 
 @app.route("/kitchen")
+@login_required
+@staff_required
 def kitchen():
     database = db.get_db()
 
@@ -685,6 +714,8 @@ def kitchen():
 @app.route(
     "/kitchen/order/<int:order_id>/status", methods=["POST"]
 )
+@login_required
+@staff_required
 def update_order_status(order_id):
     database = db.get_db()
 
@@ -743,6 +774,8 @@ def update_order_status(order_id):
 # ---------------------------------------------------------------------------
 
 @app.route("/orders")
+@login_required
+@staff_required
 def order_history():
     database = db.get_db()
 
@@ -780,6 +813,8 @@ def order_history():
 # ---------------------------------------------------------------------------
 
 @app.route("/admin/menu")
+@login_required
+@staff_required
 def menu_admin():
     database = db.get_db()
 
@@ -795,6 +830,8 @@ def menu_admin():
 
 
 @app.route("/admin/menu/new", methods=["GET", "POST"])
+@login_required
+@staff_required
 def new_menu_item():
     if request.method == "POST":
         if not csrf_ok():
@@ -858,6 +895,8 @@ def new_menu_item():
 
 
 @app.route("/admin/menu/<int:item_id>/edit", methods=["GET", "POST"])
+@login_required
+@staff_required
 def edit_menu_item(item_id):
     database = db.get_db()
 
@@ -937,6 +976,8 @@ def edit_menu_item(item_id):
 
 
 @app.route("/admin/menu/<int:item_id>/availability", methods=["POST"])
+@login_required
+@staff_required
 def toggle_menu_availability(item_id):
     database = db.get_db()
 
@@ -983,6 +1024,8 @@ def toggle_menu_availability(item_id):
 
 
 @app.route("/admin/menu/<int:item_id>/delete", methods=["GET", "POST"])
+@login_required
+@staff_required
 def delete_menu_item(item_id):
     database = db.get_db()
 
@@ -1046,6 +1089,11 @@ def delete_menu_item(item_id):
 # ---------------------------------------------------------------------------
 # Error pages
 # ---------------------------------------------------------------------------
+
+@app.errorhandler(403)
+def forbidden(error):
+    return render_template("403.html"), 403
+
 
 @app.errorhandler(404)
 def page_not_found(error):
