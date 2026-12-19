@@ -114,6 +114,21 @@ def client(app):
 
 
 @pytest.fixture()
+def login_as():
+    return login
+
+
+@pytest.fixture()
+def logout_as():
+    return logout
+
+
+@pytest.fixture()
+def get_form_token():
+    return form_token
+
+
+@pytest.fixture()
 def guest_client(client):
     return client
 
@@ -146,21 +161,24 @@ def form_token(client, path):
 
 
 @pytest.fixture()
-def customer_client(client):
+def customer_client(app):
+    client = app.test_client()
     response = login(client, *CUSTOMER_A)
     assert response.status_code == 302
     return client
 
 
 @pytest.fixture()
-def second_customer_client(client):
+def second_customer_client(app):
+    client = app.test_client()
     response = login(client, *CUSTOMER_B)
     assert response.status_code == 302
     return client
 
 
 @pytest.fixture()
-def staff_client(client):
+def staff_client(app):
+    client = app.test_client()
     response = login(client, *STAFF)
     assert response.status_code == 302
     return client
