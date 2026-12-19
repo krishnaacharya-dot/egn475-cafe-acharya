@@ -8,12 +8,15 @@ DROP TABLE IF EXISTS orders;
 DROP TABLE IF EXISTS menu_items;
 DROP TABLE IF EXISTS users;
 
--- Users table (reserved for future staff accounts)
+-- Users table
+-- Roles are limited to customer and staff. Passwords are never stored in
+-- this file; the staff account is created by `flask init-db` with a
+-- Werkzeug scrypt hash.
 CREATE TABLE users (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
-    username TEXT NOT NULL UNIQUE,
+    username TEXT UNIQUE NOT NULL,
     password_hash TEXT NOT NULL,
-    role TEXT NOT NULL DEFAULT 'staff'
+    role TEXT NOT NULL CHECK (role IN ('customer', 'staff'))
 );
 
 -- Main menu items table
@@ -28,9 +31,11 @@ CREATE TABLE menu_items (
 
 -- Orders table
 -- Status workflow: Received -> Preparing -> Ready
+-- user_id links each customer order to the account that placed it;
+-- historical rows may keep a NULL user_id.
 CREATE TABLE orders (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
-    user_id INTEGER,
+    user_id INTEGER REFERENCES users(id),
     customer_name TEXT NOT NULL,
     status TEXT NOT NULL DEFAULT 'Received',
     notes TEXT,
@@ -61,7 +66,9 @@ VALUES
 ('Guava Pastry', 'Bakery', 'Flaky pastry filled with sweet guava.', 350, 1),
 ('Chicken Empanada', 'Snacks', 'Savory pastry filled with seasoned chicken.', 450, 1),
 ('Iced Cuban Coffee', 'Coffee', 'Refreshing iced Cuban espresso.', 499, 1),
-('Media Noche Sandwich', 'Sandwiches', 'Traditional Cuban sandwich served on sweet bread.', 1099, 1);
+('Media Noche Sandwich', 'Sandwiches', 'Traditional Cuban sandwich served on sweet bread.', 1099, 1),
+('Cortadito', 'Coffee', 'Cuban espresso cut with a splash of steamed milk.', 275, 1),
+('Pastelito de Guava', 'Bakery', 'Sweet flaky pastelito filled with guava.', 150, 1);
 
 
 -- Seed data: three sample orders using the final workflow statuses
