@@ -11,5 +11,8 @@
         Sorry, the page or record you requested could not be found.
     {% endif %}
 </p>
-<a href="{{ url_for('menu') }}">Return to Menu</a>
+<p>
+    <a href="{{ url_for('home') }}">Return to Home</a> ·
+    <a href="{{ url_for('menu') }}">Browse the Menu</a>
+</p>
 {% endblock %}

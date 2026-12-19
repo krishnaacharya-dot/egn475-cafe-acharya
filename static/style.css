@@ -158,3 +158,47 @@
 .delete-warning {
     border-color: #b06a00;
 }
+
+/* Navigation: comfortable tap targets and readable wrapping on phones */
+.nav-links {
+    flex-wrap: wrap;
+    gap: 0.4rem;
+}
+
+.nav-links li {
+    margin: 0.1rem 0;
+}
+
+.nav-user span {
+    font-size: 0.85rem;
+}
+
+.nav-links .inline-form button {
+    width: auto;
+    padding: 0.25rem 0.75rem;
+    font-size: 0.85rem;
+}
+
+/* Narrow screens: stack navigation, full-width filter controls */
+@media (max-width: 540px) {
+    nav.container ul {
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 0.4rem;
+    }
+
+    .filter-controls {
+        flex-direction: column;
+        align-items: stretch;
+    }
+
+    .filter-controls select,
+    .filter-controls input {
+        min-width: 100%;
+    }
+
+    .menu-grid,
+    .kitchen-grid {
+        grid-template-columns: 1fr;
+    }
+}

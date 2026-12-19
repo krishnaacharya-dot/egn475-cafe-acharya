@@ -19,14 +19,41 @@
             <li><strong>☕ Café Calle Ocho</strong></li>
         </ul>
 
-        <ul>
+        <ul class="nav-links">
             <li><a href="{{ url_for('home') }}">Home</a></li>
             <li><a href="{{ url_for('menu') }}">Menu</a></li>
+
+            {% if g.user is none %}
+            <li><a href="{{ url_for('register') }}">Register</a></li>
+            <li><a href="{{ url_for('login') }}">Login</a></li>
+            {% elif g.user["role"] == "staff" %}
+            <li><a href="{{ url_for('kitchen') }}">Kitchen Dashboard</a></li>
+            <li><a href="{{ url_for('menu_admin') }}">Menu Admin</a></li>
+            <li><a href="{{ url_for('order_history') }}">All Orders</a></li>
+            <li class="nav-user">
+                <span>Signed in as <strong>{{ g.user["username"] }}</strong></span>
+            </li>
+            {% else %}
             <li><a href="{{ url_for('new_order') }}">Place Order</a></li>
-            <li><a href="{{ url_for('kitchen') }}">Kitchen</a></li>
-            <li><a href="{{ url_for('order_history') }}">Order History</a></li>
-            <li><a href="{{ url_for('menu_admin') }}">Menu Management</a></li>
-            <li><a href="{{ url_for('new_menu_item') }}">Add Menu Item</a></li>
+            <li><a href="{{ url_for('my_orders') }}">My Orders</a></li>
+            <li class="nav-user">
+                <span>Signed in as <strong>{{ g.user["username"] }}</strong></span>
+            </li>
+            {% endif %}
+
+            {% if g.user is not none %}
+            <li>
+                <form method="POST"
+                      action="{{ url_for('logout') }}"
+                      class="inline-form">
+                    <input type="hidden" name="_csrf_token"
+                           value="{{ csrf_token() }}">
+                    <button type="submit" class="secondary small-button">
+                        Logout
+                    </button>
+                </form>
+            </li>
+            {% endif %}
         </ul>
     </nav>
 
