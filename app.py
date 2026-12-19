@@ -209,9 +209,12 @@ def register():
             "Account created successfully. You can now log in.",
             "success"
         )
+        clear_form_stash("register")
         return redirect(url_for("login"))
 
-    errors, values = load_form_context()
+    errors, values = load_form_context(
+        "register", defaults={"username": ""}
+    )
 
     return render_template(
         "register.html", errors=errors, values=values
@@ -255,7 +258,9 @@ def login():
 
         return redirect(_safe_redirect_target("menu"))
 
-    errors, values = load_form_context(defaults={"username": ""})
+    errors, values = load_form_context(
+        "login", defaults={"username": ""}
+    )
 
     return render_template(
         "login.html", errors=errors, values=values
@@ -400,18 +405,36 @@ def validate_menu_form(form):
 # Flash + Post/Redirect/Get helpers for failed form submissions
 # ---------------------------------------------------------------------------
 
-def redirect_with_form(endpoint, errors, values, **kwargs):
+def _form_keys(endpoint):
+    """Session keys that scope validation state to a single form."""
+    return f"_form_errors:{endpoint}", f"_form_values:{endpoint}"
+
+
+def redirect_with_form(endpoint, errors, values, message=None, **kwargs):
     """Redirect back to a form while preserving errors and entered values."""
-    session["_form_errors"] = errors
-    session["_form_values"] = values
-    flash("Please correct the highlighted fields and try again.", "error")
+    errors_key, values_key = _form_keys(endpoint)
+    session[errors_key] = errors
+    session[values_key] = values
+    flash(
+        message
+        or "Please correct the highlighted fields and try again.",
+        "error"
+    )
     return redirect(url_for(endpoint, **kwargs))
 
 
-def load_form_context(defaults=None):
-    """Pop stashed form errors/values and merge them over defaults."""
-    errors = session.pop("_form_errors", None) or {}
-    values = session.pop("_form_values", None) or {}
+def clear_form_stash(endpoint):
+    """Drop a form's stale validation state after a successful submission."""
+    errors_key, values_key = _form_keys(endpoint)
+    session.pop(errors_key, None)
+    session.pop(values_key, None)
+
+
+def load_form_context(endpoint, defaults=None):
+    """Pop endpoint-scoped form errors/values over the given defaults."""
+    errors_key, values_key = _form_keys(endpoint)
+    errors = session.pop(errors_key, None) or {}
+    values = session.pop(values_key, None) or {}
     merged = dict(defaults or {})
     merged.update(values)
     return errors, merged
@@ -606,9 +629,10 @@ def new_order():
             return redirect(url_for("new_order"))
 
         flash("Order placed successfully.", "success")
+        clear_form_stash("new_order")
         return redirect(url_for("order_confirmation", order_id=order_id))
 
-    errors, values = load_form_context()
+    errors, values = load_form_context("new_order")
 
     items = database.execute(
         """
@@ -913,6 +937,7 @@ def new_menu_item():
             return redirect(url_for("new_menu_item"))
 
         flash("Menu item added successfully.", "success")
+        clear_form_stash("new_menu_item")
         return redirect(url_for("menu_admin"))
 
     defaults = {
@@ -922,7 +947,9 @@ def new_menu_item():
         "price": "",
         "available": 1,
     }
-    errors, values = load_form_context(defaults)
+    errors, values = load_form_context(
+        "new_menu_item", defaults=defaults
+    )
 
     return render_template(
         "menu_form.html",
@@ -994,6 +1021,7 @@ def edit_menu_item(item_id):
             return redirect(url_for("edit_menu_item", item_id=item_id))
 
         flash("Menu item updated successfully.", "success")
+        clear_form_stash("edit_menu_item")
         return redirect(url_for("menu_admin"))
 
     defaults = {
@@ -1003,7 +1031,9 @@ def edit_menu_item(item_id):
         "price": f"{item['price_cents'] / 100:.2f}",
         "available": item["available"],
     }
-    errors, values = load_form_context(defaults)
+    errors, values = load_form_context(
+        "edit_menu_item", defaults=defaults
+    )
 
     return render_template(
         "menu_form.html",
@@ -1118,6 +1148,7 @@ def delete_menu_item(item_id):
             return redirect(url_for("menu_admin"))
 
         flash("Menu item deleted successfully.", "success")
+        clear_form_stash("delete_menu_item")
         return redirect(url_for("menu_admin"))
 
     return render_template(
