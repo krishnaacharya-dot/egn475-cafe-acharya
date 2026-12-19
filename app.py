@@ -1172,6 +1172,11 @@ def forbidden(error):
     return render_template("403.html"), 403
 
 
+@app.errorhandler(405)
+def method_not_allowed(error):
+    return render_template("405.html"), 405
+
+
 @app.errorhandler(404)
 def page_not_found(error):
     return render_template("404.html"), 404

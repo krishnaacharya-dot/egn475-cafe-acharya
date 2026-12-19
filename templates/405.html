@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+
+{% block title %}Method Not Allowed | Café Calle Ocho{% endblock %}
+
+{% block content %}
+<h1>405 - Method Not Allowed</h1>
+<p>
+    Sorry, that request method is not supported for this page.
+    Use the buttons and links provided in the application.
+</p>
+<p>
+    <a href="{{ url_for('home') }}">Return to Home</a> ·
+    <a href="{{ url_for('menu') }}">Browse the Menu</a>
+</p>
+{% endblock %}
