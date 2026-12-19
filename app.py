@@ -255,7 +255,11 @@ def login():
 
         return redirect(_safe_redirect_target("menu"))
 
-    return render_template("login.html")
+    errors, values = load_form_context(defaults={"username": ""})
+
+    return render_template(
+        "login.html", errors=errors, values=values
+    )
 
 
 @app.route("/logout", methods=["POST"])
