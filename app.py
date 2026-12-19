@@ -32,7 +32,6 @@ MAX_NAME_LENGTH = 100
 MAX_CATEGORY_LENGTH = 60
 MAX_DESCRIPTION_LENGTH = 500
 MAX_PRICE_DOLLARS = Decimal("10000")
-MAX_CUSTOMER_NAME_LENGTH = 80
 MAX_QUANTITY = 50
 
 # Final status workflow from the user stories: Received -> Preparing -> Ready
@@ -516,21 +515,15 @@ def new_order():
 
         errors = {}
 
-        customer_name = (request.form.get("customer_name") or "").strip()
+        # The order belongs to the authenticated account; never trust a
+        # client-submitted user id or name.
+        customer_name = g.user["username"]
         instructions = (
             request.form.get("special_instructions") or ""
         ).strip()
 
         menu_item_id = parse_positive_id(request.form.get("menu_item"))
         quantity = parse_quantity(request.form.get("quantity"))
-
-        if not customer_name:
-            errors["customer_name"] = "Customer name is required."
-        elif len(customer_name) > MAX_CUSTOMER_NAME_LENGTH:
-            errors["customer_name"] = (
-                "Customer name must be "
-                f"{MAX_CUSTOMER_NAME_LENGTH} characters or fewer."
-            )
 
         if len(instructions) > MAX_DESCRIPTION_LENGTH:
             errors["special_instructions"] = (
@@ -568,7 +561,6 @@ def new_order():
             )
 
         values = {
-            "customer_name": customer_name,
             "menu_item": request.form.get("menu_item") or "",
             "quantity": (request.form.get("quantity") or "").strip(),
             "special_instructions": instructions,
@@ -581,10 +573,11 @@ def new_order():
             with database:
                 cursor = database.execute(
                     """
-                    INSERT INTO orders (customer_name, status, notes)
-                    VALUES (?, 'Received', ?)
+                    INSERT INTO orders
+                        (user_id, customer_name, status, notes)
+                    VALUES (?, ?, 'Received', ?)
                     """,
-                    (customer_name, instructions or None)
+                    (g.user["id"], customer_name, instructions or None)
                 )
                 order_id = cursor.lastrowid
 
@@ -639,7 +632,7 @@ def order_confirmation(order_id):
 
     order = database.execute(
         """
-        SELECT id, customer_name, status, notes, created_at
+        SELECT id, user_id, customer_name, status, notes, created_at
         FROM orders
         WHERE id = ?
         """,
@@ -648,6 +641,14 @@ def order_confirmation(order_id):
 
     if order is None:
         abort(404)
+
+    # Ownership is enforced server-side: only the ordering customer and
+    # staff may see the record. Historical unowned orders are staff-only.
+    if (
+        g.user["role"] != "staff"
+        and order["user_id"] != g.user["id"]
+    ):
+        abort(403)
 
     lines = database.execute(
         """
@@ -806,6 +807,42 @@ def order_history():
     """).fetchall()
 
     return render_template("orders.html", orders=orders)
+
+
+@app.route("/my-orders")
+@login_required
+def my_orders():
+    """Show only the orders that belong to the logged-in account."""
+    database = db.get_db()
+
+    orders = database.execute("""
+        SELECT
+            orders.id,
+            orders.customer_name AS customer,
+            orders.status,
+            orders.notes,
+            orders.created_at,
+            GROUP_CONCAT(
+                COALESCE(menu_items.name, 'Removed item')
+                || ' ×' || order_items.quantity,
+                ', '
+            ) AS items,
+            CAST(COALESCE(SUM(
+                order_items.quantity * COALESCE(
+                    order_items.unit_price_cents,
+                    menu_items.price_cents, 0)
+            ), 0) AS INTEGER) AS total_cents
+        FROM orders
+        LEFT JOIN order_items
+            ON orders.id = order_items.order_id
+        LEFT JOIN menu_items
+            ON order_items.menu_item_id = menu_items.id
+        WHERE orders.user_id = ?
+        GROUP BY orders.id
+        ORDER BY orders.created_at DESC, orders.id DESC
+    """, (g.user["id"],)).fetchall()
+
+    return render_template("my_orders.html", orders=orders)
 
 
 # ---------------------------------------------------------------------------

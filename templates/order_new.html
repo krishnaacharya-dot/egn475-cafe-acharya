@@ -11,6 +11,10 @@
     You will receive an order number when it is saved.
 </p>
 
+<p>
+    Ordering as <strong>{{ g.user["username"] }}</strong>.
+</p>
+
 {% if has_available_items %}
 
 <article>
@@ -18,15 +22,6 @@
     <form method="POST" action="{{ url_for('new_order') }}">
 
         <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
-
-        <label for="customer_name">Customer Name</label>
-        <input type="text" id="customer_name" name="customer_name"
-               maxlength="80"
-               value="{{ values.customer_name or '' }}"
-               placeholder="Enter your name">
-        {% if errors.customer_name %}
-        <p class="field-error">{{ errors.customer_name }}</p>
-        {% endif %}
 
         <label for="menu_item">Select Menu Item</label>
         <select id="menu_item" name="menu_item">

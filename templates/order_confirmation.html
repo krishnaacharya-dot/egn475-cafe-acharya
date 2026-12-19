@@ -51,9 +51,15 @@
         Return to Menu
     </a>
 
+    {% if g.user["role"] == "staff" %}
     <a href="{{ url_for('kitchen') }}" role="button">
         View Kitchen Board (Staff)
     </a>
+    {% else %}
+    <a href="{{ url_for('my_orders') }}" role="button">
+        View My Orders
+    </a>
+    {% endif %}
 
 </article>
 

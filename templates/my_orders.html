@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+{% from "_macros.html" import status_badge %}
+
+{% block title %}My Orders | Café Calle Ocho{% endblock %}
+
+{% block content %}
+
+<h1>My Orders 🧾</h1>
+
+<p>Your previous orders, newest first.</p>
+
+{% if orders %}
+
+<div class="table-overflow">
+    <table>
+        <thead>
+            <tr>
+                <th>Order ID</th>
+                <th>Items</th>
+                <th>Total</th>
+                <th>Status</th>
+                <th>Date (UTC)</th>
+            </tr>
+        </thead>
+
+        <tbody>
+            {% for order in orders %}
+            <tr>
+                <td>
+                    <a href="{{ url_for('order_confirmation',
+                                order_id=order.id) }}">#{{ order.id }}</a>
+                </td>
+                <td>{{ order["items"] or "No items listed" }}</td>
+                <td>{{ order.total_cents|money }}</td>
+                <td>{{ status_badge(order.status) }}</td>
+                <td>{{ order.created_at or "" }}</td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
+
+<p>Total orders displayed: {{ orders|length }}</p>
+
+{% else %}
+
+<p>
+    You have not placed any orders yet. Browse the menu to place
+    your first order.
+</p>
+
+{% endif %}
+
+<a href="{{ url_for('new_order') }}" role="button">
+    Place an Order
+</a>
+
+<a href="{{ url_for('menu') }}" role="button" class="secondary">
+    Back to Menu
+</a>
+
+{% endblock %}
