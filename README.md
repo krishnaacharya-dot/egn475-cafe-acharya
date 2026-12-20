@@ -1,120 +1,244 @@
-# Café Calle Ocho — Flask Café Ordering and Kitchen Management System
 
-Café Calle Ocho is a full-stack web application for a Cuban-inspired café in Miami, Florida. Built with Flask, SQLite, Jinja2, and Pico CSS, it supports public menu browsing, authenticated multi-item customer ordering, customer order tracking, a four-stage kitchen fulfillment dashboard, and staff menu administration.
+# Café Calle Ocho
+### Flask Café Ordering and Kitchen Management System
+
+Café Calle Ocho is a web application developed for a Cuban-inspired café. It allows customers to browse the menu, place orders, and track their order status while staff manage menu items and kitchen operations.
+
+Built with Python, Flask, SQLite, Jinja2, and Pico CSS as part of EGN 475 – Software Prototyping at Atlantis University.
 
 ## Live Application
 
-- **PythonAnywhere URL:** Pending deployment on the owner's PythonAnywhere Beginner account (`https://<username>.pythonanywhere.com`).
-- **GitHub Repository:** https://github.com/krishnaacharya-dot/egn475-cafe-acharya
+**Website:** https://acharya.pythonanywhere.com/
 
-## Purpose and Target Users
+**GitHub Repository:** https://github.com/krishnaacharya-dot/egn475-cafe-acharya
 
-- **Customers:** Browse available menu items, filter by category or search keyword, register and log in, place multi-item orders with special instructions, and track their own order history and fulfillment status.
-- **Café Staff:** Manage active orders on the kitchen dashboard through the four-stage workflow (`Received → Preparing → Ready → Picked Up`), view full order history, and create, edit, toggle availability, or safely delete unreferenced menu items.
+The application is hosted on PythonAnywhere and is publicly accessible.
+
+## Target Users
+
+**Customers**
+- Browse available menu items.
+- Search and filter the café menu.
+- Register and log in.
+- Order multiple items with quantities.
+- Track personal orders and their statuses.
+
+**Staff**
+- View and manage kitchen orders.
+- Update order statuses.
+- Add and edit menu items.
+- Mark items available or sold out.
+- View order history.
 
 ## Main Features
 
-- **Customer Registration & Authentication:** Self-service registration and login with `scrypt` password hashing (Werkzeug) and session-based authentication.
-- **Role-Based Access Control:** Separate `customer` and `staff` roles enforced server-side with `@login_required` and `@staff_required` decorators and custom 403/404/405 error pages.
-- **Menu Browsing & Filtering:** Public `/menu` page loading available items from SQLite with category filtering, keyword search, and graceful empty-state handling.
-- **Multi-Item Customer Ordering:** Authenticated customers can order one or more available items with per-item quantities (`1–50`), server-side price lookup from SQLite, atomic single-transaction persistence across `orders` and `order_items`, and Post/Redirect/Get confirmation pages.
-- **Customer Order History:** `/my-orders` and `/order/confirmation/<id>` enforce customer ownership in SQL queries and route authorization.
-- **Four-Stage Kitchen Workflow:** Staff advance orders through `Received → Preparing → Ready → Picked Up` with strict forward-only transition validation, CSRF protection, and Post/Redirect/Get updates.
-- **Staff Menu Administration:** Staff can add, edit, change prices, toggle availability (`Available` / `Sold Out`), and safely delete unreferenced menu items while preserving purchase-time pricing on historical orders.
-- **Form Validation & Security:** Server-side validation with field-level error preservation, CSRF tokens on all state-changing POST requests, and escaped Jinja2 output.
-- **SQLite Persistence:** Absolute database path (`instance/egn475.sqlite`) with non-destructive startup migration (`db.ensure_schema()`).
-- **Responsive Interface:** Styled with Pico CSS and custom responsive rules in `static/style.css` for desktop and mobile viewports.
-- **Automated Testing:** Comprehensive `pytest` suite (`tests/`) covering happy paths, edge cases, bug regressions, multi-item ordering, 4-stage workflow, and deployment configuration.
+### Authentication
+- Customer registration and login
+- Password hashing using Werkzeug
+- Customer and staff roles
+- Flask session management
+- Protected routes and role-based navigation
 
-## Screenshots
+### Menu Management
+- SQLite-backed café menu
+- Category filtering and keyword search
+- Menu item creation and editing
+- Availability management
+- Safe deletion of unreferenced items
 
-### 1. Public Menu Page
-![Public Menu Page](screenshots/01-menu.png)
+### Customer Ordering
+- Multi-item order placement
+- Quantity validation
+- Accurate price calculation
+- SQLite order persistence
+- Order confirmation
+- Customer-specific order history
 
-### 2. Multi-Item Customer Order Form
-![Customer Order Form](screenshots/02-order-form.png)
+### Kitchen Workflow
 
-### 3. Kitchen Dashboard with Status Buttons
+Orders move through four stages:
+
+**Received → Preparing → Ready → Picked Up**
+
+Staff update orders through protected actions, while customers can view their own order statuses.
+
+### Security and Validation
+- Server-side input validation
+- Parameterized SQLite queries
+- CSRF protection
+- Post/Redirect/Get pattern
+- Flash messages
+- Custom error pages
+- Customer order ownership checks
+
+### Testing
+The application includes automated pytest tests covering authentication, ordering, menu management, permissions, validation, edge cases, and regression testing.
+
+## Application Screenshots
+
+### 1. Public Menu
+
+![Café Menu](screenshots/01-menu.png)
+
+### 2. Customer Order Form
+
+![Customer Ordering](screenshots/02-order-form.png)
+
+### 3. Kitchen Dashboard
+
 ![Kitchen Dashboard](screenshots/03-kitchen-dashboard.png)
 
 ### 4. Staff Menu Administration
-![Staff Menu Administration](screenshots/04-menu-admin.png)
 
-## Local Installation
+![Menu Administration](screenshots/04-menu-admin.png)
 
-1. **Clone the repository:**
+## Technology Stack
+
+| Component | Technology |
+|---|---|
+| Backend | Python, Flask |
+| Database | SQLite |
+| Templates | Jinja2 |
+| Styling | Pico CSS, custom CSS |
+| Authentication | Flask sessions, Werkzeug |
+| Testing | pytest |
+| Hosting | PythonAnywhere |
+| Version Control | Git and GitHub |
+
+## Run Locally
+
+### 1. Clone the repository
 
 ```bash
 git clone https://github.com/krishnaacharya-dot/egn475-cafe-acharya.git
 cd egn475-cafe-acharya
 ```
 
-2. **Create and activate a virtual environment:**
+### 2. Create a virtual environment
 
 ```bash
 python -m venv .venv
 ```
 
-On Windows (PowerShell):
+Activate on Windows PowerShell:
 
 ```powershell
 .venv\Scripts\Activate.ps1
 ```
 
-On macOS/Linux:
+Activate on Linux or macOS:
 
 ```bash
 source .venv/bin/activate
 ```
 
-3. **Install dependencies:**
+### 3. Install dependencies
 
 ```bash
 python -m pip install -r requirements.txt
 ```
 
-4. **Configure development environment variables (optional for local dev):**
+### 4. Initialize the database
 
-`SECRET_KEY` defaults to `"dev"` locally when unset. For production, always set a strong `SECRET_KEY`.
-
-5. **Initialize the database and create the staff account:**
+For a fresh local installation:
 
 ```bash
 flask --app app init-db
 ```
 
-You will be prompted for the staff username and password (or you may set `CAFE_STAFF_USERNAME` and `CAFE_STAFF_PASSWORD` in your environment before running `init-db`).
+Follow the prompts to create a staff account and password.
 
-6. **Start the Flask development server:**
+**Warning:** Do not rerun `init-db` on an existing database containing records you wish to preserve.
+
+### 5. Run the application
 
 ```bash
 flask --app app run --debug
 ```
 
-Open `http://127.0.0.1:5000/` in your browser.
+Open:
 
-7. **Run the automated test suite:**
+http://127.0.0.1:5000/
+
+### 6. Run automated tests
 
 ```bash
 python -m pytest -v
 ```
 
+Tests use isolated databases and do not require the production SQLite database.
+
 ## Demo Accounts
 
-No real passwords or personal credentials are committed to this repository. When setting up a demonstration environment (local or PythonAnywhere), create non-sensitive demo accounts as follows:
+The application supports two roles:
 
-- **Staff Demo Account:** Created via `flask --app app init-db` (for example, username `demo_staff` with a demonstration-only password set during initialization).
-- **Customer Demo Account:** Register a customer account on `/register` (for example, username `demo_customer` with a demonstration-only password of at least 8 characters).
+**Customer:** Register a new customer account through the website's Register page.
 
-## AI / Copilot Usage
+**Staff:** Create a staff account during fresh database initialization using the Flask CLI.
 
-- AI tools assisted with drafting route handlers, Jinja2 templates, CSS refinements, and `pytest` test cases.
-- All generated code was reviewed line by line for security (CSRF validation, parameterized SQLite queries, server-side price lookup, and ownership checks) and adherence to Flask/Pico CSS conventions.
-- Running `pytest` and manual bug-bash testing caught real issues that were fixed rather than accepted blindly—such as Jinja2 resolving `errors.items` to `dict.items()` instead of a form error key, stale session validation state persisting across submissions, and `GET /logout` returning a default 405 page instead of a styled error template.
+Use demonstration-only passwords when preparing accounts for testing. Real staff credentials and passwords are not stored in this repository.
 
-## Known Limitations and Next Steps
+## Deployment
 
-- **No Online Payment Integration:** Orders are recorded directly for in-café pickup without a payment gateway.
-- **Single-Node SQLite Infrastructure:** Suitable for a small café prototype or course deployment; high-concurrency production traffic would require migrating to PostgreSQL and a multi-worker WSGI setup.
-- **No Automated Notifications:** Customers check `/my-orders` for status updates rather than receiving SMS or email alerts.
-- **Future Mobile UX Enhancements:** Add live order-total calculation and interactive quantity steppers on the multi-item order page.
+The application is hosted on PythonAnywhere:
+
+https://acharya.pythonanywhere.com/
+
+The deployment uses:
+- Python virtual environment
+- WSGI application configuration
+- Environment-based Flask secret key
+- Absolute SQLite database path
+- Flask instance directory
+- Static file configuration
+
+The public homepage and menu are accessible through the live website.
+
+## GitHub Copilot and AI Usage
+
+GitHub Copilot and other AI assistance supported the development of Flask routes, database queries, HTML templates, CSS, and automated tests.
+
+Generated code was reviewed and tested before being accepted.
+
+During development, automated testing and debugging helped identify problems involving form validation, session handling, template expressions, and input security.
+
+The developer remained responsible for checking functionality and making implementation decisions.
+
+## Known Limitations
+
+- No online payment integration.
+- Customers must manually check for order-status updates.
+- No automatic SMS or email notifications.
+- SQLite is suitable for this prototype but would require reconsideration for larger-scale deployment.
+
+## Future Improvements
+
+Potential improvements include:
+- Real-time order status notifications
+- Improved mobile ordering interactions
+- Email notifications for completed orders
+- Advanced inventory tracking
+- Additional usability testing
+
+## Project Development
+
+The application was developed incrementally through EGN 475:
+
+- Early weeks: Wireframes and initial Flask prototype
+- Week 4: SQLite database and user feedback
+- Week 5: CRUD, validation, and ordering workflow
+- Week 6: Authentication, authorization, and usability
+- Week 7: Automated testing and bug fixes
+- Week 8: Final features, deployment, and prototype release
+
+**Final Prototype Version:** v1.0
+
+## Author
+
+**Krishna Acharya**  
+Atlantis University  
+EGN 475 – Software Prototyping
+
+**Live Application:** https://acharya.pythonanywhere.com/
+
+**Source Code:** https://github.com/krishnaacharya-dot/egn475-cafe-acharya
